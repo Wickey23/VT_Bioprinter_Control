@@ -58,7 +58,7 @@ def build_first_lattice(syringe_diameter_mm=14.5, e_steps_calibrated=False, moto
 
 def build_line_test(syringe_diameter_mm=14.5, e_steps_calibrated=False,
                     motor_direction_verified=False, nozzle_gap_mm=0.8):
-    """Six single-layer strands, one fixed gap, two speeds and three flow ratios."""
+    """Sacrificial prime strand, then six measured single-layer strands."""
     if not 0.4 <= nozzle_gap_mm <= 1.2 or not 1 <= syringe_diameter_mm <= 50:
         raise ValueError("Use a verified 0.4–1.2 mm nozzle gap and valid syringe diameter.")
     cx, cy = WORKSPACE_CENTER_X_MM, WORKSPACE_CENTER_Y_MM
@@ -67,8 +67,26 @@ def build_line_test(syringe_diameter_mm=14.5, e_steps_calibrated=False,
     x0, x1 = cx-10, cx+10
     lines = ["; VT line commissioning: logical positive E", "G90", "M104 S0",
              "M140 S0", "G28", "M400", "G0 Z10 F300", "M83", "M302 S0", ";LAYER:0"]
+    # Separate the priming strand from the measured trials by 15 mm in Y.
+    px0, px1, py = cx-15, cx+15, cy-30
+    prime_feed, prime_multiplier = 60, 1.5
+    prime_e = (px1-px0)*ratio*prime_multiplier
+    prime_rate = ratio*prime_multiplier*prime_feed
+    if prime_rate > 2.2:
+        raise ValueError("Priming rate exceeds the commissioning limit.")
+    prime = {"role": "sacrificial_prime", "length_mm": px1-px0,
+             "x_start_mm": px0, "x_end_mm": px1, "y_mm": py,
+             "z_mm": nozzle_gap_mm, "print_feed_mm_min": prime_feed,
+             "extrusion_multiplier": prime_multiplier, "plunger_feed_mm_min": prime_rate,
+             "plunger_travel_mm": prime_e,
+             "volume_ml": prime_e*syringe_area_mm2(syringe_diameter_mm)/1000,
+             "excluded_from_measured_trials": True}
+    lines.extend([";PRIME_START", f"G0 X{px0:.4f} Y{py:.4f} F600",
+                  f"G0 Z{nozzle_gap_mm:.4f} F120",
+                  f"G1 X{px1:.4f} Y{py:.4f} E{prime_e:.7f} F{prime_feed}", "M400",
+                  f"G0 Z{nozzle_gap_mm+2:.4f} F120", "M400", ";PRIME_CHECK"])
     trials = []
-    total = 0.0
+    total = prime_e
     for i, (feed, multiplier) in enumerate([(60,1), (60,1.5), (60,2),
                                               (120,1), (120,1.5), (120,2)]):
         y = cy-15+6*i
@@ -91,14 +109,15 @@ def build_line_test(syringe_diameter_mm=14.5, e_steps_calibrated=False,
     validate_print_workspace(gcode)
     plan = parse_gcode(gcode, "line_test_14G.gcode")
     volume = total*syringe_area_mm2(syringe_diameter_mm)/1000
-    preflight = build_preflight(model_size_mm=[21.8,31.8,0.8],
+    preflight = build_preflight(model_size_mm=[32.7,47.25,0.8],
         bounds_mm=plan["bounds_mm"], estimated_volume_ml=volume, syringe_capacity_ml=10,
         unsupported_ratio=0.0, support_strategy="self_supporting",
         e_steps_calibrated=e_steps_calibrated, motor_direction_verified=motor_direction_verified)
     advisories = [{"level":"warning","code":"line_commissioning",
-        "message":"Prime at an open outlet, verify free plunger stroke and material flow up to the highest listed rate before printing. Stop on binding, pressure buildup, no flow or unexpected contact. Verify bed Z origin and gap physically; no automatic leveling."}]
-    plan["slicer"] = {"engine":"VT line test generator","model_size_mm":[21.8,31.8,0.8],
-        "generated_layers":1,"contour_segments":6,"infill_segments":0,
+        "message":"Confirm open-outlet flow before starting. The sacrificial prime line is followed by a supervised pause: resume only if its end shows steady deposition. Stop on binding, pressure buildup, no flow or unexpected contact. Verify bed Z origin and gap physically; no automatic leveling."}]
+    plan["slicer"] = {"engine":"VT line test generator","model_size_mm":[32.7,47.25,0.8],
+        "generated_layers":1,"contour_segments":7,"infill_segments":0,
+        "priming_line":prime,"measured_strand_count":6,
         "estimated_plunger_travel_mm":total,"estimated_volume_ml":volume,
         "temperature_mode":"ambient","support_strategy":"self_supporting",
         "syringe_diameter_mm":syringe_diameter_mm,"needle_inner_diameter_mm":1.6,

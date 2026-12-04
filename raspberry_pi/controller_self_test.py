@@ -495,7 +495,14 @@ def test_line_test_generator() -> None:
             result = build_line_test(e_steps_calibrated=True, motor_direction_verified=True)
             trials = result["summary"]["line_trials"]
             assert len(trials) == 6
-            assert result["plan"]["extruding_segment_count"] == 6
+            assert result["plan"]["extruding_segment_count"] == 7
+            prime = result["summary"]["priming_line"]
+            assert prime["excluded_from_measured_trials"]
+            assert prime["length_mm"] == 30
+            assert prime["plunger_feed_mm_min"] <= 2.2
+            assert result["gcode"].index(";PRIME_START") < result["gcode"].index(";PRIME_CHECK") < result["gcode"].index(";TRIAL:1 ")
+            assert "M400\n;PRIME_CHECK" in result["gcode"]
+            assert_close(result["summary"]["estimated_volume_ml"], prime["volume_ml"] + sum(t["volume_ml"] for t in trials), 1e-9, "total line test volume including prime")
             assert result["preflight"]["ready_for_physical_print"]
             assert [t["print_feed_mm_min"] for t in trials] == [60,60,60,120,120,120]
             assert [t["extrusion_multiplier"] for t in trials] == [1,1.5,2,1,1.5,2]

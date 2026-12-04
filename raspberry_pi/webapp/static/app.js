@@ -1784,12 +1784,16 @@ async function generateLineTest(){
     drawSlicerPreview3d(d.plan);
     const rows=d.summary.line_trials.map(t=>["Line "+t.line+" · Y"+t.y_mm,
       t.print_feed_mm_min+" mm/min · "+Math.round(t.extrusion_multiplier*100)+"% · plunger "+t.plunger_feed_mm_min.toFixed(2)+" mm/min"]);
+    if(d.summary.priming_line){
+      const prime=d.summary.priming_line;
+      rows.unshift(["Prime · Y"+prime.y_mm,prime.length_mm+" mm · "+prime.print_feed_mm_min+" mm/min · "+Math.round(prime.extrusion_multiplier*100)+"% · pause for inspection"]);
+    }
     rows.push(["Total material",d.summary.estimated_volume_ml.toFixed(3)+" mL"]);
     rows.push(["Plunger travel",d.summary.estimated_plunger_travel_mm.toFixed(3)+" mm"]);
     $("slicerSummary").innerHTML=rows.map(x=>"<div><span>"+esc(x[0])+"</span><strong>"+esc(x[1])+"</strong></div>").join("");
     renderSlicerPreflight(d.preflight,d.advisories);
     $("downloadSlicedGcode").disabled=false;
-    $("slicerMessage").textContent="Six-line calibration generated. Verify gap and prime material before running.";
+    $("slicerMessage").textContent="Priming line + six measured strands generated. Verify gap and open-outlet flow before running.";
     updatePrintStartReadiness();
   }catch(e){$("slicerMessage").textContent="Line-test generation failed: "+e.message;}
   finally{button.disabled=false;}
@@ -1836,6 +1840,7 @@ function renderPrintRunner(p){
 
   $("pausePhysicalPrint").disabled=!running||paused;
   $("resumePhysicalPrint").disabled=!running||!paused;
+  $("resumePhysicalPrint").textContent=p.awaiting_prime_confirmation?"Confirm prime & resume":"Resume";
   $("stopPhysicalPrint").disabled=!running;
   updatePrintStartReadiness();
 
@@ -1857,6 +1862,8 @@ function renderPrintRunner(p){
 
   if(p.error){
     $("printRunnerMessage").textContent="Print error: "+p.error;
+  }else if(running&&p.awaiting_prime_confirmation){
+    $("printRunnerMessage").textContent="Priming line finished. Nozzle lifted. Inspect steady flow and adhesion at the end of the strand. Confirm prime & resume only if ready; otherwise stop the print.";
   }else if(monitor.message&&monitor.last_checked_layer!=null){
     $("printRunnerMessage").textContent="Layer "+(Number(monitor.last_checked_layer)+1)+": "+monitor.message;
   }else if(stateName==="COMPLETE"){
@@ -2080,6 +2087,7 @@ async function pausePhysicalPrint(){
   catch(err){$("printRunnerMessage").textContent=err.message}
 }
 async function resumePhysicalPrint(){
+  if(state.printState?.awaiting_prime_confirmation&&!confirm("Is material flowing continuously at the end of the prime strand, with no binding or unsafe pressure? Resume the six measured lines?"))return;
   try{renderPrintRunner(await api("/api/print/resume",{method:"POST"}))}
   catch(err){$("printRunnerMessage").textContent=err.message}
 }

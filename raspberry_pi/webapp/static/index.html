@@ -628,8 +628,8 @@
           </div>
 
           <div class="locked-controls"><button id="generateFirstLattice" class="primary">Generate first 14G lattice</button><span class="muted">Three alternating layers; 5 single strands each; 6 mm pitch. No STL needed.</span></div>
-          <div class="locked-controls"><label>Line test nozzle gap (mm above verified bed Z0)<input id="lineTestGap" type="number" min="0.4" max="1.2" step="0.1" value="0.8"></label><button id="generateLineTest" class="primary" type="button">Generate 6-line calibration test</button></div>
-          <p class="muted">20 mm strands, 60 and 120 mm/min XY speed, 100%, 150%, 200% extrusion. Same gap throughout. Prime material first, verify no binding, and supervise each strand.</p>
+          <div class="locked-controls"><label>Line test nozzle gap (mm above verified bed Z0)<input id="lineTestGap" type="number" min="0.4" max="1.2" step="0.1" value="0.8"></label><button id="generateLineTest" class="primary" type="button">Generate prime + 6-line calibration test</button></div>
+          <p class="muted">A 30 mm sacrificial priming line (60 mm/min, 150% extrusion) runs first, then the nozzle lifts and the printer pauses for inspection. Resume to print six measured 20 mm strands at 60 and 120 mm/min, 100%, 150%, and 200% extrusion. Same gap throughout. Verify open-outlet flow and supervise each strand.</p>
           <p id="slicerMessage" class="muted">Choose an STL or generate the lattice. Planning does not execute the printer.</p>
 
           <div class="grid two">

@@ -47,6 +47,8 @@ class PrintRunner:
             "current_command": None,
             "current_source_line": 0,
             "current_layer": None,
+            "current_trial": None,
+            "awaiting_prime_confirmation": False,
             "completed_commands": 0,
             "total_commands": 0,
             "progress_percent": 0.0,
@@ -196,6 +198,9 @@ class PrintRunner:
         with self._lock:
             if not self._state["running"]:
                 raise RuntimeError("No print is running.")
+            if self._cancel.is_set():
+                raise RuntimeError("Print is stopping; cannot resume.")
+            self._state["awaiting_prime_confirmation"] = False
             self._pause.clear()
             self._state["paused"] = False
             self._state["state"] = "PRINTING"
@@ -380,6 +385,36 @@ class PrintRunner:
 
                     for source_line, raw in enumerate(gcode.splitlines(), start=1):
                         stripped = raw.strip()
+                        if self._cancel.is_set():
+                            break
+
+                        if stripped == ";PRIME_START" or stripped.startswith(";TRIAL:"):
+                            trial = "prime" if stripped == ";PRIME_START" else stripped.split(":", 1)[1].split()[0]
+                            with self._lock:
+                                self._state["current_trial"] = trial
+                            if archive:
+                                archive.event("trial_started", trial=trial)
+                            continue
+                        if stripped == ";PRIME_CHECK":
+                            # Generated plan already waits for motion and lifts the tip.
+                            # Dry runs do not extrude, so no prime confirmation is needed.
+                            if syringe_setup is not None:
+                                with self._lock:
+                                    if self._cancel.is_set():
+                                        break
+                                    self._pause.set()
+                                    self._state["paused"] = True
+                                    self._state["state"] = "PAUSED"
+                                    self._state["awaiting_prime_confirmation"] = True
+                                if archive:
+                                    archive.event("prime_confirmation_requested")
+                                while self._pause.is_set() and not self._cancel.is_set():
+                                    time.sleep(0.1)
+                                if self._cancel.is_set():
+                                    break
+                                if archive:
+                                    archive.event("prime_confirmed_by_operator")
+                            continue
 
                         if stripped.upper().startswith(";LAYER:"):
                             try:
@@ -463,6 +498,7 @@ class PrintRunner:
                 self._state["running"] = False
                 self._state["paused"] = False
                 self._state["current_command"] = None
+                self._state["awaiting_prime_confirmation"] = False
                 self._state["finished_at_unix"] = int(time.time())
                 final = copy.deepcopy(self._state)
             if archive:

@@ -730,7 +730,8 @@
             <label><input id="recordPrintTimelapse" type="checkbox" checked> Record D405 timelapse on Raspberry Pi (independent of camera calibration)</label>
             <label>Capture interval <select id="printTimelapseInterval"><option value="1">1 second</option><option value="2" selected>2 seconds</option><option value="5">5 seconds</option><option value="10">10 seconds</option></select></label>
           </div>
-          <p class="muted">Physical print G-code, settings and final result are saved automatically. Timelapse is best-effort; camera failures do not stop the print. MP4 requires FFmpeg; captured JPEG frames are also archived.</p>
+          <div class="checklist"><label>Material batch / sample ID<input id="printMaterialBatch" maxlength="120" placeholder="e.g. ALG-001"></label><label>Research notes<input id="printResearchNotes" maxlength="2000" placeholder="Mix, substrate, ambient conditions, observations"></label></div>
+          <p class="muted">Physical print G-code, settings, command telemetry, synchronized camera depth (when recording) and final result are saved automatically. Timelapse is best-effort; camera failures do not stop the print. MP4 requires FFmpeg; captured JPEG frames are also archived.</p>
           <p id="printRunnerMessage" class="muted">Use Motion-Only Dry Run to verify actual XYZ motion immediately with extrusion removed. Full printing still requires calibration.</p>
           <p class="muted">“Stop sending” stops future G-code after the current command/queued motion. Use the existing Emergency Stop / physical power cutoff for an immediate stop.</p>
         </article>

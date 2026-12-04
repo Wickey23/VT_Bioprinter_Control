@@ -52,12 +52,13 @@ from webapp.print_plan import (
 from webapp.quality import analyze_final_surface_quality
 from webapp.failure_detection import evaluate_layer, save_observation, save_training_frames
 from webapp.print_runner import PrintRunner
-from webapp.print_archive import PrintArchive, list_archives, archive_file
+from webapp.print_archive import PrintArchive, list_archives, archive_file, save_labels
 from webapp.cold_syringe import validate_cold_test_temperatures
 from webapp.syringe_speed import SPEEDS, run_speed, next_run_segment_mm
 from webapp.first_lattice import build_first_lattice, map_e_direction
 from webapp.realsense import (
     capture_color_jpeg,
+    capture_research_sample,
     capture_depth_jpeg,
     capture_live_template,
     capture_depth_sample,
@@ -247,11 +248,19 @@ class PrintStartRequest(BaseModel):
     confirm_supervised_no_camera: bool = False
     record_timelapse: bool = False
     timelapse_interval_seconds: int = Field(default=2, ge=1, le=30)
+    material_batch: str = Field(default="", max_length=120)
+    research_notes: str = Field(default="", max_length=2000)
     reverse_e: bool = False
     calibrated_e_steps: int | None = Field(default=None, ge=1000, le=12000)
     confirm_extrusion_calibration: bool = False
     confirm_hotend_heater_isolated: bool = False
     confirm_z_and_plunger_clearance: bool = False
+
+
+class PrintLabelsRequest(BaseModel):
+    outcome: str = Field(pattern="^(pass|partial|fail|unknown)$")
+    defects: list[str] = Field(default_factory=list, max_length=12)
+    notes: str = Field(default="", max_length=2000)
 
 
 class DryRunStartRequest(BaseModel):
@@ -2055,9 +2064,13 @@ def _api_print_start(payload: PrintStartRequest) -> dict[str, Any]:
         archive = PrintArchive(
             filename=str(plan.get("filename") or "print.gcode"), gcode=gcode,
             settings={"reverse_e": payload.reverse_e, "calibrated_e_steps": payload.calibrated_e_steps,
-                      "camera_monitoring": payload.run_preprint_calibration, "slicer": slicer},
+                      "camera_monitoring": payload.run_preprint_calibration, "slicer": slicer,
+                      "material_batch": payload.material_batch, "research_notes": payload.research_notes,
+                      "printer_device": target["device"], "baud": BAUD,
+                      "active_experiment": active_experiment()},
             record_camera=payload.record_timelapse, interval=payload.timelapse_interval_seconds,
-            capture=capture_color_jpeg,
+            capture=capture_color_jpeg, capture_sample=capture_research_sample,
+            calibration=load_profile(),
         )
         state = PRINT_RUNNER.start(
             filename=str(plan.get("filename") or "print.gcode"),
@@ -2081,6 +2094,19 @@ def _api_print_start(payload: PrintStartRequest) -> dict[str, Any]:
 @app.get("/api/print/archive", dependencies=[Depends(require_token)])
 def api_print_archive() -> dict[str, Any]:
     return {"prints": list_archives()}
+
+
+@app.post("/api/print/archive/{archive_id}/labels", dependencies=[Depends(require_token)])
+def api_print_labels(archive_id: str, payload: PrintLabelsRequest) -> dict[str, Any]:
+    allowed = {"under_extrusion", "over_extrusion", "collapse", "clog", "poor_adhesion", "shape_error", "other"}
+    if any(defect not in allowed for defect in payload.defects):
+        raise HTTPException(status_code=400, detail="Unknown defect label.")
+    try:
+        return save_labels(archive_id, payload.outcome, payload.defects, payload.notes)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.get("/api/print/archive/{archive_id}/{filename}", dependencies=[Depends(require_token)])

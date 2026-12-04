@@ -157,6 +157,18 @@ class RealSenseLiveManager:
         with self._lock:
             return self._latest_color_jpeg
 
+    def research_sample(self):
+        # All values refer to the same cached frame update, not separate captures.
+        with self._lock:
+            if (not self._running or self._last_frame_at is None
+                    or time.time() - self._last_frame_at > 3
+                    or self._latest_color_jpeg is None or self._latest_depth_raw is None):
+                raise RuntimeError("No fresh D405 research frame available")
+            return {"jpeg": self._latest_color_jpeg, "depth": self._latest_depth_raw.copy(),
+                    "depth_scale_m": self._depth_scale, "intrinsics": dict(self._intrinsics_info),
+                    "measurement": dict(self._latest_measurement or {}),
+                    "view_mode": self._view_mode, "t_unix": self._last_frame_at}
+
     def depth_jpeg(self) -> bytes | None:
         with self._lock:
             return self._latest_depth_jpeg
@@ -598,6 +610,11 @@ def capture_color_jpeg() -> bytes:
             raise RuntimeError(status["error"])
         time.sleep(0.05)
     raise RuntimeError("No D405 RGB frame is available yet.")
+
+
+def capture_research_sample():
+    capture_color_jpeg()
+    return LIVE_CAMERA.research_sample()
 
 
 def capture_depth_sample() -> dict[str, Any]:

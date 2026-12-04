@@ -298,7 +298,7 @@ class PrintRunner:
         self,
         callback: Callable[[int], dict[str, Any]] | None,
         layer: int | None,
-    ) -> None:
+    ) -> dict[str, Any] | None:
         if callback is None or layer is None or layer < 0:
             return
         try:
@@ -312,6 +312,7 @@ class PrintRunner:
                 "metrics": None,
             }
         self._update_monitor(result, layer)
+        return result
 
     def _worker(
         self,
@@ -341,7 +342,12 @@ class PrintRunner:
 
                     if syringe_setup is not None:
                         def send_setup(cmd):
-                            return self._send_and_wait(port, cmd, self._timeout_for(cmd))
+                            if archive:
+                                archive.event("setup_command", command=cmd)
+                            response = self._send_and_wait(port, cmd, self._timeout_for(cmd))
+                            if archive:
+                                archive.event("setup_response", command=cmd, response=response)
+                            return response
                         if not any("FIRMWARE_NAME:Marlin" in line and "Ender-3 V2" in line for line in send_setup("M115")):
                             raise RuntimeError("Expected printer identity not confirmed.")
                         if not any("not sd printing" in line.lower() for line in send_setup("M27")):
@@ -382,7 +388,9 @@ class PrintRunner:
                                 next_layer = current_layer
                             if current_layer is not None and next_layer != current_layer:
                                 self._send_and_wait(port, "M400", 90.0)
-                                self._run_monitor(monitor_callback, current_layer)
+                                observation = self._run_monitor(monitor_callback, current_layer)
+                                if archive:
+                                    archive.event("layer_completed", layer=current_layer, observation=observation)
                             current_layer = next_layer
                             with self._lock:
                                 self._state["current_layer"] = current_layer
@@ -406,7 +414,11 @@ class PrintRunner:
                             self._state["current_command"] = command
                             self._state["current_source_line"] = source_line
 
+                        if archive:
+                            archive.event("command_sent", line=source_line, layer=current_layer, command=command)
                         response = self._send_and_wait(port, command, self._timeout_for(command))
+                        if archive:
+                            archive.event("command_ack", line=source_line, layer=current_layer, command=command, response=response)
 
                         with self._lock:
                             self._state["last_response"] = response[-8:]
@@ -433,7 +445,9 @@ class PrintRunner:
                             self._state["state"] = "STOPPED"
                     else:
                         self._send_and_wait(port, "M400", 90.0)
-                        self._run_monitor(monitor_callback, current_layer)
+                        observation = self._run_monitor(monitor_callback, current_layer)
+                        if archive:
+                            archive.event("layer_completed", layer=current_layer, observation=observation)
                         with self._lock:
                             self._state["state"] = "COMPLETE"
                             self._state["progress_percent"] = 100.0
@@ -452,4 +466,5 @@ class PrintRunner:
                 self._state["finished_at_unix"] = int(time.time())
                 final = copy.deepcopy(self._state)
             if archive:
+                archive.event("print_finished", state=final["state"], error=final.get("error"))
                 archive.finish(final)

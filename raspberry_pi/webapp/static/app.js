@@ -1869,6 +1869,24 @@ async function loadPrintArchive(){
       };
       row.append(button);
     }
+    if(["COMPLETE","STOPPED","ERROR","EMERGENCY_STOP"].includes(item.print_state)){
+      const label=document.createElement("button");
+      label.className="secondary";label.textContent="Label experiment outcome";
+      label.onclick=async()=>{
+        const outcome=prompt("Observed outcome: pass, partial, fail, unknown","unknown");
+        if(outcome===null)return;
+        if(!["pass","partial","fail","unknown"].includes(outcome)){alert("Invalid outcome");return;}
+        const raw=prompt("Observed defects (comma-separated): under_extrusion, over_extrusion, collapse, clog, poor_adhesion, shape_error, other","");
+        if(raw===null)return;
+        const notes=prompt("Measured results or notes (include units)","");
+        if(notes===null)return;
+        try{
+          await api("/api/print/archive/"+encodeURIComponent(item.id)+"/labels",{method:"POST",body:JSON.stringify({outcome,defects:raw.split(",").map(x=>x.trim()).filter(Boolean),notes})});
+          await loadPrintArchive();
+        }catch(err){$("printArchiveMessage").textContent=err.message;}
+      };
+      row.append(label);
+    }
     list.append(row);
   }
   if(!list.childElementCount)list.textContent="No saved physical prints yet.";
@@ -1993,6 +2011,8 @@ async function startPhysicalPrint(){
         confirm_supervised_no_camera:manual,
         record_timelapse:$("recordPrintTimelapse").checked,
         timelapse_interval_seconds:Number($("printTimelapseInterval").value),
+        material_batch:$("printMaterialBatch").value,
+        research_notes:$("printResearchNotes").value,
         reverse_e:$("printReverseE").checked,
         calibrated_e_steps:calibratedSteps,
         confirm_extrusion_calibration:$("printExtrusionVerified").checked,

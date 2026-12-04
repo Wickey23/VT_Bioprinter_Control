@@ -1814,7 +1814,7 @@ function renderPrintRunner(p){
   if(metrics.excess_off_path_samples!=null)rows.push(["Off-path samples",metrics.excess_off_path_samples]);
   $("printVisionDetails").innerHTML=rows.map(x=>"<div><span>"+esc(x[0])+"</span><strong>"+esc(x[1])+"</strong></div>").join("");
 
-  if(running&&!state.printCameraActive)startPrintCameraView().catch(()=>{});
+  if(running&&p.monitoring?.enabled&&!state.printCameraActive)startPrintCameraView().catch(()=>{});
   if(!running&&["COMPLETE","STOPPED","ERROR","EMERGENCY_STOP"].includes(stateName)&&state.printCameraActive){
     stopPrintCameraView();
   }
@@ -1896,7 +1896,7 @@ async function startDryRun(){
     $("printRunnerMessage").textContent="Verify Enderstruder/X-endstop clearance before homing.";
     return;
   }
-  if(!confirm("Run the loaded toolpath as XYZ motion only? Syringe extrusion will be removed. The printer will still home and move."))return;
+  if(!confirm("Verify full XYZ homing and nozzle/bed clearance for this toolpath. Run XYZ motion only, with no extrusion? Stay at the printer."))return;
 
   $("printRunnerMessage").textContent="Starting motion-only dry run…";
   $("preprintCalibrationDetails").innerHTML=
@@ -1906,7 +1906,8 @@ async function startDryRun(){
       method:"POST",
       body:JSON.stringify({
         confirm_physical_stop_available:true,
-        confirm_x_endstop_clearance:true
+        confirm_x_endstop_clearance:true,
+        confirm_full_path_clearance:true
       })
     });
     renderPrintRunner(p);
@@ -1927,7 +1928,7 @@ async function startPhysicalPrint(){
     return;
   }
   if(!$("confirmSurfaceClean").checked){
-    $("printRunnerMessage").textContent="Confirm the print surface is clean so the D405 can capture a fresh baseline.";
+    $("printRunnerMessage").textContent="Confirm the print surface is clean and ready.";
     return;
   }
 
@@ -1936,8 +1937,13 @@ async function startPhysicalPrint(){
     $("printRunnerMessage").textContent="Verify measured E-steps, direction, nozzle Z and plunger travel first.";
     return;
   }
-  if(!confirm("Run automatic calibration and print using verified E direction and measured E-steps? Stay at the printer."))return;
-  $("printRunnerMessage").textContent="Running pre-print calibration: printer/endstops → D405 → saved transform → nozzle reference → clean-surface baseline…";
+  const manual=$("printManualSupervision").checked;
+  if(manual && (state.planSummary?.slicer?.engine!=="VT lattice generator" || state.planSummary?.filename!=="first_lattice_14G.gcode")){
+    $("printRunnerMessage").textContent="Generate the first 14G lattice before using supervised no-camera mode.";
+    return;
+  }
+  if(!confirm(manual?"Start the first lattice without camera monitoring? Stay beside the printer throughout and stop on any unexpected motion or deposition.":"Run automatic camera calibration and print using verified E direction and measured E-steps? Stay at the printer."))return;
+  $("printRunnerMessage").textContent=manual?"Checking printer/endstops for supervised first lattice…":"Running pre-print calibration: printer/endstops → D405 → saved transform → nozzle reference → clean-surface baseline…";
   $("preprintCalibrationDetails").innerHTML="";
   try{
     const p=await api("/api/print/start",{
@@ -1946,7 +1952,8 @@ async function startPhysicalPrint(){
         confirm_physical_stop_available:true,
         confirm_x_endstop_clearance:true,
         confirm_surface_clean:true,
-        run_preprint_calibration:true,
+        run_preprint_calibration:!manual,
+        confirm_supervised_no_camera:manual,
         reverse_e:$("printReverseE").checked,
         calibrated_e_steps:calibratedSteps,
         confirm_extrusion_calibration:$("printExtrusionVerified").checked,
@@ -1954,7 +1961,7 @@ async function startPhysicalPrint(){
         confirm_z_and_plunger_clearance:$("printZPlungerClear").checked
       })
     });
-    startPrintCameraView().catch(()=>{});
+    if(!manual)startPrintCameraView().catch(()=>{});
     if(p.preprint_calibration?.steps){
       $("preprintCalibrationDetails").innerHTML=p.preprint_calibration.steps.map(step=>
         "<div><span>"+esc(step.name)+"</span><strong>"+(step.ok?"PASS":"BLOCK")+"</strong><small>"+esc(step.detail||"")+"</small></div>"

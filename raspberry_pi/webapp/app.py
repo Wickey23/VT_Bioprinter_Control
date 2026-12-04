@@ -243,6 +243,7 @@ class PrintStartRequest(BaseModel):
     confirm_x_endstop_clearance: bool = False
     confirm_surface_clean: bool = False
     run_preprint_calibration: bool = True
+    confirm_supervised_no_camera: bool = False
     reverse_e: bool = False
     calibrated_e_steps: int | None = Field(default=None, ge=1000, le=12000)
     confirm_extrusion_calibration: bool = False
@@ -253,6 +254,7 @@ class PrintStartRequest(BaseModel):
 class DryRunStartRequest(BaseModel):
     confirm_physical_stop_available: bool = False
     confirm_x_endstop_clearance: bool = False
+    confirm_full_path_clearance: bool = False
 
 
 def load_token() -> str:
@@ -1888,6 +1890,8 @@ def api_print_dry_run(payload: DryRunStartRequest) -> dict[str, Any]:
 
 
 def _api_print_dry_run(payload: DryRunStartRequest) -> dict[str, Any]:
+    if not payload.confirm_full_path_clearance:
+        raise HTTPException(status_code=409, detail="Verify full XYZ homing, nozzle height and toolpath clearance even for a motion-only run.")
     if not payload.confirm_physical_stop_available:
         raise HTTPException(
             status_code=409,
@@ -1927,6 +1931,7 @@ def _api_print_dry_run(payload: DryRunStartRequest) -> dict[str, Any]:
     if not target:
         raise HTTPException(status_code=409, detail="No high-confidence Creality/CH340 serial interface is connected.")
 
+    _preprint_serial_checks(target)
     dry_gcode = _motion_only_gcode(source)
     try:
         state = PRINT_RUNNER.start(
@@ -2001,12 +2006,13 @@ def _api_print_start(payload: PrintStartRequest) -> dict[str, Any]:
     if not target:
         raise HTTPException(status_code=409, detail="No high-confidence Creality/CH340 serial interface is connected.")
 
-    calibration = None
-    if payload.run_preprint_calibration:
-        calibration = _run_preprint_calibration(
-            target=target,
-            confirm_surface_clean=payload.confirm_surface_clean,
-        )
+    if not payload.confirm_surface_clean:
+        raise HTTPException(status_code=409, detail="Confirm the physical print surface is clean and ready.")
+    if not payload.run_preprint_calibration:
+        if not payload.confirm_supervised_no_camera:
+            raise HTTPException(status_code=409, detail="Explicitly confirm continuous in-person supervision without camera monitoring.")
+        if slicer.get("engine") != "VT lattice generator" or plan.get("filename") != "first_lattice_14G.gcode":
+            raise HTTPException(status_code=409, detail="Camera-free commissioning is limited to the generated first 14G lattice.")
 
     if not preflight.get("ready_for_physical_print"):
         blocking = [
@@ -2014,7 +2020,7 @@ def _api_print_start(payload: PrintStartRequest) -> dict[str, Any]:
             for check in preflight.get("checks", [])
             if not check.get("ok")
         ]
-        detail = "Automatic pre-print calibration completed, but physical print preflight is still blocked"
+        detail = "Physical print preflight is blocked. Confirm calibration and direction in the slicer, then regenerate the plan"
         if blocking:
             detail += ": " + ", ".join(blocking)
         raise HTTPException(status_code=409, detail=detail + ".")
@@ -2025,7 +2031,22 @@ def _api_print_start(payload: PrintStartRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail="Verify nozzle Z, full homing clearance, usable bed region and sufficient plunger stroke.")
     if slicer.get("temperature_mode") != "ambient":
         raise HTTPException(status_code=409, detail="Physical syringe commissioning currently requires ambient mode.")
-    monitor_callback = _print_monitor_callback if load_profile() and load_profile().get("surface_baseline") else None
+    if payload.run_preprint_calibration:
+        calibration = _run_preprint_calibration(
+            target=target,
+            confirm_surface_clean=payload.confirm_surface_clean,
+        )
+        monitor_callback = _print_monitor_callback
+    else:
+        serial_checks = _preprint_serial_checks(target)
+        calibration = {"ok": True, "steps": [
+            {"name": "Printer communication + endstops", "ok": True,
+             "detail": "Marlin and all minimum endstops responded.",
+             "data": {"endstops": serial_checks.get("endstops")}},
+            {"name": "Manual supervision", "ok": True,
+             "detail": "D405 monitoring disabled by operator for first lattice only; remain at printer."},
+        ]}
+        monitor_callback = None
     try:
         gcode = map_e_direction(gcode, payload.reverse_e)
         state = PRINT_RUNNER.start(
@@ -2041,7 +2062,7 @@ def _api_print_start(payload: PrintStartRequest) -> dict[str, Any]:
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    log_event("print_started", {"filename": plan.get("filename"), "preprint_calibration": bool(calibration)})
+    log_event("print_started", {"filename": plan.get("filename"), "preprint_calibration": bool(calibration), "camera_monitoring": payload.run_preprint_calibration})
     state["preprint_calibration"] = calibration
     return state
 

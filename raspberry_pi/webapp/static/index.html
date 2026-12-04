@@ -693,7 +693,8 @@
           <div class="checklist">
             <label><input id="confirmPhysicalStop" type="checkbox"> Physical power cutoff is immediately reachable</label>
             <label><input id="confirmXClearance" type="checkbox"> Enderstruder and relocated X-endstop clearance are physically verified for homing</label>
-            <label><input id="confirmSurfaceClean" type="checkbox"> Print surface is clean and ready for a fresh D405 baseline</label>
+            <label><input id="confirmSurfaceClean" type="checkbox"> Print surface is clean and ready</label>
+            <label><input id="printManualSupervision" type="checkbox"> First 14G lattice only: I will supervise the entire print in person without D405 monitoring</label>
             <label>Measured calibrated E-steps/mm<input id="printCalibratedEsteps" type="number" min="1000" max="12000" step="1" placeholder="Measured value"></label>
             <label><input id="printReverseE" type="checkbox" checked> Reverse firmware E direction (same mapping as verified test)</label>
             <label><input id="printExtrusionVerified" type="checkbox"> Selected motor direction and measured E-steps physically verified; material flow checked</label>
@@ -702,7 +703,7 @@
           </div>
           <div class="locked-controls">
             <button id="startDryRun" class="secondary" disabled>Motion-Only Dry Run</button>
-            <button id="startPhysicalPrint" class="primary" disabled>Calibrate & Start Print</button>
+            <button id="startPhysicalPrint" class="primary" disabled>Check & Start Print</button>
             <button id="pausePhysicalPrint" class="secondary" disabled>Pause</button>
             <button id="resumePhysicalPrint" class="secondary" disabled>Resume</button>
             <button id="stopPhysicalPrint" class="danger-outline" disabled>Stop sending</button>

@@ -152,7 +152,7 @@ class PrintRunner:
                         "message": (
                             "D405 checks will run at completed layer boundaries."
                             if monitor_callback
-                            else "D405 monitoring is unavailable until camera calibration and a clean surface baseline are saved."
+                            else "Camera monitoring is disabled for this run. In-person supervision is required."
                         ),
                     },
                 }
@@ -336,6 +336,10 @@ class PrintRunner:
                             raise RuntimeError("Expected printer identity not confirmed.")
                         if not any("not sd printing" in line.lower() for line in send_setup("M27")):
                             raise RuntimeError("SD printing idle state not confirmed.")
+                        endstops = send_setup("M119")
+                        for axis in ("x_min", "y_min", "z_min"):
+                            if not any(re.fullmatch(rf"{axis}:\s*(open|triggered)", line, re.I) for line in endstops):
+                                raise RuntimeError(f"Required {axis} endstop status not confirmed.")
                         send_setup("M400")
                         validate_cold_test_temperatures(" ".join(send_setup("M105")), bool(syringe_setup["heater_isolated"]))
                         def read_e(lines, code):

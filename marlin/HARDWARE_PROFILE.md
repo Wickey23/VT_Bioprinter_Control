@@ -35,3 +35,12 @@ Filled from the physical machine inspection on 2026-10-02.
 Current Marlin source includes a Creality V4.2.2 GD32F303RE target (`BOARD_CREALITY_V422_GD32_MFL`), but the first custom flash remains gated on confirming the complete MCU package marking, endstop behavior, motor wiring/directions, and syringe-head wiring.
 
 Do not home or command axis motion until the X/Y/Z motors are correctly wired and each endstop has been physically verified with `M119`.
+
+
+## 2026-12-04 — replacement printer commissioning
+
+The current machine is a different Ender-3 V2 from the earlier inspection. M115 reports Marlin V1.0.8 (Jan 29 2023), USB CH340, and M503 shows stock E93. The identical firmware identity does not establish identical MCU or board hardware. Verify the current machine's board revision and full MCU marking, wiring, bootloader/update method, endstops and driver configuration before selecting or flashing firmware.
+
+The removed hotend thermistor produces M105 T:-15.00, while the bed reads about 19 C and both targets are zero. This is a sensor fault in stock firmware, not a valid ambient temperature. Do not defeat min-temperature or thermal runaway protection. For immediate tests, a qualified lab operator may restore a functional temperature sensor with the removed heater electrically disconnected, secure wiring, and confirm a normal M105 reading. A dedicated unheated-extrusion firmware target must be verified to retain E-axis support while preventing energization of the removed hotend output, with bed sensor and thermal protections retained, and then reviewed and bench tested. No new firmware binary is approved yet.
+
+Current dispensing tip: operator reports 14 gauge; provisional internal bore 1.60 mm, confirm manufacturer/actual bore. The 10,240 E-steps/mm estimate applies only to the verified 4:1, 1.25 mm lead, 200-step, 16-microstep mechanism. Water mass calibration is required independently of tip gauge.

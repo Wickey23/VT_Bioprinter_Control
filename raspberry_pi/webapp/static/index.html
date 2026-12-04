@@ -280,6 +280,23 @@
           <p class="muted">If anything binds or moves unexpectedly, cut printer power. Software stop may wait for the serial lock. Successful tests restore previous E-steps, speed and acceleration, set absolute E mode and re-enable cold extrusion prevention at 170 °C.</p>
           <pre id="syringeTestLog">No syringe tests sent.</pre>
         </article>
+        <article class="card">
+          <div class="card-title"><div><p class="eyebrow">Enderstruder paper calibration</p><h3>Gravimetric E-steps calculator</h3></div><span class="lock-badge">CALCULATOR ONLY</span></div>
+          <p>After the thermal fault is resolved, verify positive direction with an unloaded test. Prime a water-filled syringe into a container, tare the collection vessel, and record the actual mass of expelled water over acknowledged, measured trial moves. Use a suitable balance and record the total commanded positive E travel. No movement or firmware changes are made by this calculator.</p>
+          <div class="jog-toolbar">
+            <label>Trial E-steps/mm<input id="waterCalOldSteps" type="number" min="1000" max="12000" value="10240" step="1"></label>
+            <label>Measured syringe inner diameter (mm)<input id="waterCalDiameter" type="number" min="1" max="50" value="14.5" step="0.01"></label>
+            <label>Total commanded positive E travel (mm)<input id="waterCalTravel" type="number" min="0.1" max="3" value="3" step="0.1"></label>
+            <label>Net collected water mass (g)<input id="waterCalMass" type="number" min="0.0001" step="0.0001" placeholder="Weigh and enter"></label>
+            <label>Water density (g/mL)<input id="waterCalDensity" type="number" min="0.99" max="1.01" value="0.9975" step="0.0001"></label>
+          </div>
+          <div class="locked-controls">
+            <button id="waterCalCalculate" class="primary">Calculate E-steps</button>
+            <button id="waterCalUseTrial" class="secondary" disabled>Copy result to syringe test field</button>
+          </div>
+          <pre id="waterCalOutput">No measured calibration result yet.</pre>
+          <p class="muted">Paper reference: Cordova et al., HardwareX 17 (2024), e00510, doi:10.1016/j.ohx.2024.e00510. Repeat 3–5 independent measurements; reject leaks, bubbles, stalls, lost steps and poor weighing resolution. A copied result remains a trial value, not a calibrated printer setting. Do not mark print calibration complete from this calculator alone.</p>
+        </article>
       </section>
 
       <section id="page-camera" class="page">
@@ -585,14 +602,14 @@
           <div class="calibration-form">
             <label>Syringe capacity (mL)<input id="slicerSyringeCapacity" type="number" step="0.5" min="0.1" max="100" value="10"></label>
             <label>Syringe inner diameter (mm)<input id="slicerSyringeDiameter" type="number" step="0.01" min="1" max="50" value="14.5"></label>
-            <label>Needle inner diameter (mm)<input id="slicerNeedleDiameter" type="number" step="0.01" min="0.05" max="5" value="0.60"></label>
+            <label>Needle inner diameter (mm; 14G provisional)<input id="slicerNeedleDiameter" type="number" step="0.01" min="0.05" max="5" value="1.60"></label>
             <label>Extrusion multiplier<input id="slicerExtrusionMultiplier" type="number" step="0.05" min="0.1" max="5" value="1.00"></label>
           </div>
 
           <p class="eyebrow">Geometry & motion</p>
           <div class="calibration-form">
-            <label>Layer height (mm)<input id="slicerLayerHeight" type="number" step="0.05" min="0.05" max="5" value="0.30"></label>
-            <label>Bead / line width (mm)<input id="slicerBeadWidth" type="number" step="0.05" min="0.05" max="10" value="0.80"></label>
+            <label>Layer height (mm)<input id="slicerLayerHeight" type="number" step="0.05" min="0.05" max="5" value="0.80"></label>
+            <label>Bead / line width (mm)<input id="slicerBeadWidth" type="number" step="0.05" min="0.05" max="10" value="1.80"></label>
             <label>Infill (%)<input id="slicerInfill" type="number" step="1" min="0" max="100" value="20"></label>
             <label>Travel Z lift (mm)<input id="slicerTravelLift" type="number" step="0.1" min="0" max="10" value="1.0"></label>
             <label>Print speed (mm/min)<input id="slicerPrintFeed" type="number" step="10" min="30" max="3000" value="240"></label>
@@ -965,6 +982,6 @@
     </form>
   </dialog>
 
-  <script src="/static/app.js?v=20261204-syringe-run"></script>
+  <script src="/static/app.js?v=20261204-water-cal"></script>
 </body>
 </html>

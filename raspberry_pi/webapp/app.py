@@ -1245,7 +1245,13 @@ def _perform_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
                 for label in ("T", "B"):
                     match = re.search(rf"(?:^|\s){label}:\s*(-?\d+(?:\.\d+)?)\s*/\s*(-?\d+(?:\.\d+)?)", temps)
                     if not match or not (0 <= float(match.group(1)) <= 50) or float(match.group(2)) != 0:
-                        raise RuntimeError("Heaters must be off and below 50 C before syringe testing.")
+                        raise RuntimeError(
+                            f"{label} sensor/target invalid for cold syringe testing ({temps}). "
+                            "If the original hotend thermistor was removed, restore a real working "
+                            "sensor with the hotend heater electrically disconnected, or commission "
+                            "dedicated heaterless firmware. Do not bypass this fault. "
+                            "Both sensors must be valid, below 50 C and have zero targets."
+                        )
                 if payload.run_id and not _syringe_run_continue(payload.run_id):
                     return {"ok": True, "commanded_mm": 0.0, "response": response,
                             "settings_restored": True, "physical_motion_verified": False,

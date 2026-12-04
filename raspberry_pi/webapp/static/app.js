@@ -366,6 +366,52 @@ async function startSyringeRun(){
     await loadCommissioning().catch(()=>{state.commissioning=null;refreshSyringeTestControls()});
   }
 }
+let waterCalTrial=null;
+function calculateWaterCalibration(){
+  waterCalTrial=null;
+  $("waterCalUseTrial").disabled=true;
+  const old=Number($("waterCalOldSteps").value);
+  const diameter=Number($("waterCalDiameter").value);
+  const travel=Number($("waterCalTravel").value);
+  const mass=Number($("waterCalMass").value);
+  const density=Number($("waterCalDensity").value);
+  if(![old,diameter,travel,mass,density].every(Number.isFinite)||old<1000||old>12000||diameter<1||diameter>50||travel<0.1||travel>3||mass<=0||density<0.99||density>1.01){
+    $("waterCalOutput").textContent="Enter valid actual measurement values.";
+    return;
+  }
+  const area=Math.PI*diameter*diameter/4;
+  const expected=area*travel*density/1000;
+  const actual=mass*1000/(density*area);
+  const corrected=old*travel/actual;
+  const ratio=mass/expected;
+  const plausible=Number.isFinite(corrected)&&corrected>=1000&&corrected<=12000&&ratio>=0.8&&ratio<=1.2;
+  $("waterCalOutput").textContent=[
+    "Expected water mass: "+expected.toFixed(4)+" g",
+    "Measured mass: "+mass.toFixed(4)+" g",
+    "Inferred plunger displacement: "+actual.toFixed(4)+" mm",
+    "Mass error: "+((ratio-1)*100).toFixed(2)+"%",
+    "Proposed E-steps/mm: "+corrected.toFixed(1),
+    plausible?"Repeat the trial before accepting a calibration. Copy only for a subsequent guarded test.":"Out of trial bounds or >20% mass deviation. Inspect mechanism, bubbles, leakage and balance; do not apply."
+  ].join("\n");
+  if(plausible){
+    waterCalTrial=Math.round(corrected);
+    $("waterCalUseTrial").disabled=false;
+  }
+}
+$("waterCalCalculate").onclick=calculateWaterCalibration;
+$("waterCalUseTrial").onclick=()=>{
+  if(syringeTestBusy||waterCalTrial===null)return;
+  $("syringeTestEsteps").value=String(waterCalTrial);
+  document.querySelectorAll("#syringeTestChecks input").forEach(input=>input.checked=false);
+  $("syringeRunClearance").checked=false;
+  refreshSyringeTestControls();
+  $("waterCalOutput").textContent+="\nCopied to trial field only. Nothing written to Marlin.";
+};
+document.querySelectorAll("#waterCalOldSteps,#waterCalDiameter,#waterCalTravel,#waterCalMass,#waterCalDensity").forEach(input=>input.addEventListener("input",()=>{
+  waterCalTrial=null;
+  $("waterCalUseTrial").disabled=true;
+  $("waterCalOutput").textContent="Values changed. Recalculate.";
+}));
 async function camera(){
   try{
     const c=await api("/api/camera/status");

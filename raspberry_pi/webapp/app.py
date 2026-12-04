@@ -466,7 +466,7 @@ def parse_m114_response(lines: list[str]) -> dict[str, float]:
     text = " ".join(lines)
     result: dict[str, float] = {}
     for axis in ("X", "Y", "Z", "E"):
-        match = re.search(rf"(?:^|\\s){axis}:\\s*(-?\\d+(?:\\.\\d+)?)", text)
+        match = re.search(rf"(?:^|\s){axis}:\s*(-?\d+(?:\.\d+)?)", text)
         if match:
             result[axis.lower()] = float(match.group(1))
     if not all(axis in result for axis in ("x", "y", "z")):

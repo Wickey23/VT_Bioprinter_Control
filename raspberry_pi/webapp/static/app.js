@@ -147,7 +147,7 @@ async function printer(){
   rows.push(["Motion",p.commissioning_locked?"Commissioning locked":"Jog controls enabled"]);
   rows.push(["Homed reference",p.motion_reference?.homed?"Known":"Not established"]);
   if(p.limits_mm){
-    rows.push(["Software limits","X 0–220 · Y 0–220 · Z 0–250 mm"]);
+    rows.push(["Software limits",["X","Y","Z"].map(axis=>axis+" "+p.limits_mm[axis].join("–")).join(" · ")+" mm"]);
   }
   $("printerDetails").innerHTML=rows.map(x=>"<div><span>"+esc(x[0])+"</span><strong>"+esc(x[1])+"</strong></div>").join("");
 }
@@ -199,7 +199,7 @@ async function lockMotion(){
 }
 
 async function homeCenter(){
-  if(!confirm("Home X/Y/Z, lift to Z=10 mm, then move X/Y to bed center (110,110)? Keep the physical power switch within reach."))return;
+  if(!confirm("Home X/Y/Z, lift to Z=10 mm, then park at X65 Y110? Confirm the relocated switch and nozzle clearance; keep the physical power switch within reach."))return;
   $("motionLog").textContent="Homing on verified endstops, then moving to center…";
   $("homeCenter").disabled=true;
   document.querySelectorAll(".jog-btn").forEach(b=>b.disabled=true);
@@ -209,7 +209,7 @@ async function homeCenter(){
     $("motionLog").textContent=[
       "Home + Center complete.",
       "Position: X "+(p.x??"—")+" · Y "+(p.y??"—")+" · Z "+(p.z??"—")+" mm",
-      "Large jog protection is now active for X 0–220, Y 0–220, Z 0–250 mm.",
+      "Host jog limits: X 0–130, Y 0–220, Z 0–250 mm.",
       ...(d.response||[])
     ].join("\n");
     await printer();
@@ -1272,7 +1272,7 @@ function centerMeshOnBed(triangles){
   const minX=Math.min(...xs),maxX=Math.max(...xs);
   const minY=Math.min(...ys),maxY=Math.max(...ys);
   const minZ=Math.min(...zs);
-  const ox=110-(minX+maxX)/2;
+  const ox=65-(minX+maxX)/2;
   const oy=110-(minY+maxY)/2;
   const oz=-minZ;
   return triangles.map(tri=>tri.map(p=>[p[0]+ox,p[1]+oy,p[2]+oz]));
@@ -1280,7 +1280,7 @@ function centerMeshOnBed(triangles){
 
 function project3dPoint(point,canvas){
   const view=state.preview3d;
-  const x=Number(point[0])-110;
+  const x=Number(point[0])-65;
   const y=Number(point[1])-110;
   const z=Number(point[2]);
 
@@ -1325,10 +1325,10 @@ function drawSlicerPreview3d(plan){
   // Bambu-style build plate grid.
   for(let v=0;v<=220;v+=20){
     const major=v%100===0;
-    draw3dLine(ctx,canvas,[v,0,0],[v,220,0],major?"#526173":"#263446",major?1.5:1,major?.85:.62);
-    draw3dLine(ctx,canvas,[0,v,0],[220,v,0],major?"#526173":"#263446",major?1.5:1,major?.85:.62);
+    if(v<=130)draw3dLine(ctx,canvas,[v,0,0],[v,220,0],major?"#526173":"#263446",major?1.5:1,major?.85:.62);
+    draw3dLine(ctx,canvas,[0,v,0],[130,v,0],major?"#526173":"#263446",major?1.5:1,major?.85:.62);
   }
-  const outline=[[0,0,0],[220,0,0],[220,220,0],[0,220,0],[0,0,0]];
+  const outline=[[0,0,0],[130,0,0],[130,220,0],[0,220,0],[0,0,0]];
   for(let i=0;i<outline.length-1;i++)draw3dLine(ctx,canvas,outline[i],outline[i+1],"#718096",2,1);
 
   const mesh=state.slicerMeshTriangles||[];
@@ -1379,7 +1379,7 @@ function drawSlicerPreview3d(plan){
 
   ctx.fillStyle="#cbd5e1";
   ctx.font="13px system-ui";
-  ctx.fillText("220 × 220 mm build plate",18,24);
+  ctx.fillText("130 × 220 mm host workspace",18,24);
   if(!mesh.length&&!plan?.segments?.length){
     ctx.fillStyle="#94a3b8";
     ctx.font="16px system-ui";
@@ -1407,7 +1407,7 @@ function fit3dView(){
     reset3dView();
     return;
   }
-  const xs=points.map(p=>Number(p[0])-110),ys=points.map(p=>Number(p[1])-110);
+  const xs=points.map(p=>Number(p[0])-65),ys=points.map(p=>Number(p[1])-110);
   const span=Math.max(20,Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys));
   state.preview3d.zoom=Math.max(.65,Math.min(4,180/span));
   state.preview3d.panX=0;

@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 
 from webapp.bioprint import build_preflight, e_per_path_mm as syringe_e_per_path_mm, process_advisories
+from webapp.machine_geometry import WORKSPACE_CENTER_X_MM, WORKSPACE_CENTER_Y_MM, validate_print_workspace
 
 CONFIG_DIR = Path(
     os.environ.get(
@@ -476,8 +477,8 @@ def slice_stl_to_syringe_gcode(
     travel_lift_mm: float = 1.0,
     print_feed_mm_min: int = 240,
     travel_feed_mm_min: int = 1200,
-    bed_center_x_mm: float = 110.0,
-    bed_center_y_mm: float = 110.0,
+    bed_center_x_mm: float = WORKSPACE_CENTER_X_MM,
+    bed_center_y_mm: float = WORKSPACE_CENTER_Y_MM,
     e_steps_calibrated: bool = False,
     motor_direction_verified: bool = False,
 ) -> dict[str, Any]:
@@ -514,8 +515,8 @@ def slice_stl_to_syringe_gcode(
     mins = points.min(axis=0)
     maxs = points.max(axis=0)
     size = maxs - mins
-    if float(size[0]) > 180 or float(size[1]) > 180:
-        raise ValueError("Model exceeds the conservative 180 × 180 mm slicer workspace.")
+    if float(size[0]) > 110 or float(size[1]) > 180:
+        raise ValueError("Model exceeds the conservative 110 × 180 mm slicer workspace.")
     if float(size[2]) <= 0 or float(size[2]) > 230:
         raise ValueError("Model Z height must be greater than 0 and at most 230 mm.")
 
@@ -729,6 +730,7 @@ def slice_stl_to_syringe_gcode(
         ]
     )
     gcode = "\n".join(lines) + "\n"
+    validate_print_workspace(gcode)
     output_name = Path(filename).stem + "_alginate_syringe.gcode"
     plan = parse_gcode(gcode, output_name)
 

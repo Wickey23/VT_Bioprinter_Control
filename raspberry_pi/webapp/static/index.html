@@ -216,11 +216,11 @@
                 <option value="25">25 mm</option>
               </select>
             </label>
-            <span class="muted">Large steps require a Home + Center reference.</span>
+            <span class="muted">X jogs and large steps require a verified Home + Center reference.</span>
           </div>
           <div class="locked-controls">
             <button id="homeCenter" class="primary" disabled>Home + Center</button>
-            <span class="muted">Homes X/Y/Z on the verified endstops, lifts to Z=10 mm, then moves X/Y to 110/110 mm.</span>
+            <span class="muted">Homes X/Y/Z on verified endstops, lifts to Z=10 mm, then parks at X65 Y110 (workspace midpoint; physical bed center unverified).</span>
           </div>
           <div class="control-preview">
             <div class="axis-pad">
@@ -982,6 +982,6 @@
     </form>
   </dialog>
 
-  <script src="/static/app.js?v=20261204-water-cal"></script>
+  <script src="/static/app.js?v=20261204-x130"></script>
 </body>
 </html>

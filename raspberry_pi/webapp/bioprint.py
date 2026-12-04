@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from webapp.machine_geometry import AXIS_LIMITS_MM
+
 import math
 from typing import Any
 
@@ -152,7 +154,7 @@ def build_preflight(
     inside = (
         len(maxs) >= 3 and len(mins) >= 3
         and mins[0] >= 0 and mins[1] >= 0 and mins[2] >= 0
-        and maxs[0] <= 220 and maxs[1] <= 220 and maxs[2] <= 250
+        and maxs[0] <= AXIS_LIMITS_MM["X"][1] and maxs[1] <= AXIS_LIMITS_MM["Y"][1] and maxs[2] <= AXIS_LIMITS_MM["Z"][1]
     )
     add("Workspace", inside, "Toolpath stays inside the configured X/Y/Z envelope." if inside else "Toolpath exceeds the configured printer workspace.")
 

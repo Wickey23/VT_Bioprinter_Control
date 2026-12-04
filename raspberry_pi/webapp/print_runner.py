@@ -7,6 +7,8 @@ from typing import Any, Callable
 
 import serial
 
+from webapp.machine_geometry import validate_print_workspace
+
 
 ALLOWED_PRINT_COMMANDS = {
     "G0", "G00", "G1", "G01", "G28", "G90", "G91", "G92",
@@ -116,6 +118,7 @@ class PrintRunner:
         monitor_callback: Callable[[int], dict[str, Any]] | None = None,
         planned_duration_seconds: float | None = None,
     ) -> dict[str, Any]:
+        validate_print_workspace(gcode)
         commands = self._count_commands(gcode)
         if commands <= 0:
             raise ValueError("The loaded plan contains no executable G-code commands.")

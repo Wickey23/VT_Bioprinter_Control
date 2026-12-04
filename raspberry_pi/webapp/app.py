@@ -88,7 +88,7 @@ SYRINGE_RUN = {"id": None, "expires": 0.0, "active": False, "stopped": True}
 # Conservative Ender-3 V2 motion envelope. Large jogs are only enabled after
 # this controller has completed a successful home sequence in the current
 # service session, so M114 coordinates have a known reference.
-AXIS_LIMITS_MM = {"X": (0.0, 220.0), "Y": (0.0, 220.0), "Z": (0.0, 250.0)}
+from webapp.machine_geometry import AXIS_LIMITS_MM, WORKSPACE_CENTER_X_MM, WORKSPACE_CENTER_Y_MM
 LARGE_JOG_STEPS_MM = {5.0, 10.0, 25.0}
 COMMISSIONING_JOG_STEPS_MM = {0.1, 1.0}
 MOTION_REFERENCE = {"homed": False, "centered": False}
@@ -567,7 +567,7 @@ def home_and_center() -> dict[str, Any]:
                     ("G90", 5.0),
                     ("G0 Z10 F300", 15.0),
                     ("M400", 15.0),
-                    ("G0 X110 Y110 F1200", 30.0),
+                    (f"G0 X{WORKSPACE_CENTER_X_MM:g} Y{WORKSPACE_CENTER_Y_MM:g} F1200", 30.0),
                     ("M400", 30.0),
                     ("M114", 5.0),
                 ]
@@ -581,8 +581,12 @@ def home_and_center() -> dict[str, Any]:
 
                 try:
                     position = parse_m114_response(last_lines)
-                except Exception:
-                    position = {"x": 110.0, "y": 110.0, "z": 10.0}
+                except ValueError as exc:
+                    raise HTTPException(status_code=409, detail="Homing position was not verified by M114.") from exc
+                if any(abs(position[axis] - expected) > 0.2 for axis, expected in (
+                    ("x", WORKSPACE_CENTER_X_MM), ("y", WORKSPACE_CENTER_Y_MM), ("z", 10.0)
+                )):
+                    raise HTTPException(status_code=409, detail="Reported park position does not match the commanded position.")
 
     except HTTPException:
         MOTION_REFERENCE["homed"] = False
@@ -614,10 +618,10 @@ def serial_motion(axis: str, distance_mm: float, feed_mm_min: int) -> dict[str, 
     allowed_steps = COMMISSIONING_JOG_STEPS_MM | LARGE_JOG_STEPS_MM
     if step not in allowed_steps:
         raise HTTPException(status_code=400, detail="Jog step must be 0.1, 1, 5, 10, or 25 mm.")
-    if step in LARGE_JOG_STEPS_MM and not MOTION_REFERENCE["homed"]:
+    if (axis == "X" or step in LARGE_JOG_STEPS_MM) and not MOTION_REFERENCE["homed"]:
         raise HTTPException(
             status_code=409,
-            detail="Large jogs require Home + Center first so software travel limits have a known coordinate reference.",
+            detail="X jogs and large jogs require a verified Home + Center reference to enforce the host travel limits.",
         )
 
     target = chosen_printer()

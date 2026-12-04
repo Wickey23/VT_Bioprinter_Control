@@ -373,8 +373,24 @@ def test_vision_tracker() -> None:
     assert_close(float(result["v"]), 45.0, 1.0, "vision tracker v")
 
 
+def test_relocated_x_workspace() -> None:
+    from webapp.machine_geometry import validate_print_workspace, AXIS_LIMITS_MM
+    assert AXIS_LIMITS_MM["X"] == (0.0, 130.0)
+    validate_print_workspace("G90\nG28\nG0 Z10\nG0 X130 Y110\n")
+    for code in ("G90\nG28\nG0 X130.001\n", "G90\nG28\nG0 X-0.01\n",
+                 "G90\nG28\nG91\nG0 X10\n", "G90\nG28\nG92 X0\n",
+                 "G90\nG28\nG0 X65Y110\n"):
+        try:
+            validate_print_workspace(code)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"Unsafe workspace path accepted: {code!r}")
+
+
 def main() -> int:
     tests = [
+        ("relocated X workspace", test_relocated_x_workspace),
         ("rigid transform", test_rigid_transform),
         ("G-code parser", test_gcode_parser),
         ("syringe STL slicer", test_syringe_stl_slicer),

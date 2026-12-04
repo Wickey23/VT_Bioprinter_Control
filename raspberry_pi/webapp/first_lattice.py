@@ -57,7 +57,7 @@ def build_first_lattice(syringe_diameter_mm=14.5, e_steps_calibrated=False, moto
 
 
 def build_line_test(syringe_diameter_mm=14.5, e_steps_calibrated=False,
-                    motor_direction_verified=False, nozzle_gap_mm=0.8, purge_feed_mm_min=2):
+                    motor_direction_verified=False, nozzle_gap_mm=1.0, purge_feed_mm_min=2):
     """Sacrificial prime strand, then six measured single-layer strands."""
     if not 0.4 <= nozzle_gap_mm <= 1.2 or not 1 <= syringe_diameter_mm <= 50:
         raise ValueError("Use a verified 0.4–1.2 mm nozzle gap and valid syringe diameter.")

@@ -494,6 +494,9 @@ def test_line_test_generator() -> None:
         with patch.object(print_plan, "PLAN_DIR", Path(temp)), patch.object(print_plan, "ACTIVE_PLAN", Path(temp)/"active.json"):
             result = build_line_test(e_steps_calibrated=True, motor_direction_verified=True)
             trials = result["summary"]["line_trials"]
+            assert result["summary"]["nozzle_gap_mm"] == 1.0
+            assert all(t["z_mm"] == 1.0 for t in trials)
+            assert result["summary"]["priming_line"]["z_mm"] == 1.0
             assert len(trials) == 6
             # The parser may omit stationary E-only moves from geometric segments.
             assert sum(1 for line in result["gcode"].splitlines() if line.startswith("G1 X") and " E" in line) == 7

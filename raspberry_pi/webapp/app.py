@@ -241,7 +241,7 @@ class FirstLatticeRequest(BaseModel):
 
 
 class LineTestRequest(FirstLatticeRequest):
-    nozzle_gap_mm: float = Field(default=0.8, ge=0.4, le=1.2)
+    nozzle_gap_mm: float = Field(default=1.0, ge=0.4, le=1.2)
     purge_feed_mm_min: int = Field(default=2, ge=2, le=20)
 
 

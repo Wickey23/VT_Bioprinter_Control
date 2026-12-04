@@ -52,6 +52,7 @@ from webapp.print_plan import (
 from webapp.quality import analyze_final_surface_quality
 from webapp.failure_detection import evaluate_layer, save_observation, save_training_frames
 from webapp.print_runner import PrintRunner
+from webapp.cold_syringe import validate_cold_test_temperatures
 from webapp.realsense import (
     capture_color_jpeg,
     capture_depth_jpeg,
@@ -147,6 +148,7 @@ class SyringeTestRequest(BaseModel):
     confirm_mechanics: bool
     confirm_physical_stop: bool
     confirm_idle: bool
+    confirm_hotend_heater_isolated: bool = False
     direction_verified: bool = False
     run_id: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
     run_limit_mm: float | None = Field(default=None, ge=0.5, le=2.0)
@@ -1246,16 +1248,9 @@ def _perform_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
                 if "e" not in pos:
                     raise RuntimeError("Original E coordinate could not be read.")
                 temps = " ".join(send("M105"))
-                for label in ("T", "B"):
-                    match = re.search(rf"(?:^|\s){label}:\s*(-?\d+(?:\.\d+)?)\s*/\s*(-?\d+(?:\.\d+)?)", temps)
-                    if not match or not (0 <= float(match.group(1)) <= 50) or float(match.group(2)) != 0:
-                        raise RuntimeError(
-                            f"{label} sensor/target invalid for cold syringe testing ({temps}). "
-                            "If the original hotend thermistor was removed, restore a real working "
-                            "sensor with the hotend heater electrically disconnected, or commission "
-                            "dedicated heaterless firmware. Do not bypass this fault. "
-                            "Both sensors must be valid, below 50 C and have zero targets."
-                        )
+                validate_cold_test_temperatures(
+                    temps, heater_isolated=payload.confirm_hotend_heater_isolated
+                )
                 if payload.run_id and not _syringe_run_continue(payload.run_id):
                     return {"ok": True, "commanded_mm": 0.0, "response": response,
                             "settings_restored": True, "physical_motion_verified": False,

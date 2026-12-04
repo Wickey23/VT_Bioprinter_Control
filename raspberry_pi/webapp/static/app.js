@@ -268,6 +268,7 @@ function syringeTestPayload(direction){
     steps_per_mm:Number($("syringeTestEsteps").value), mode:$("syringeTestMode").value,
     confirm_clearance:$("syringeTestClear").checked, confirm_mechanics:$("syringeTestMechanics").checked,
     confirm_physical_stop:$("syringeTestStop").checked, confirm_idle:$("syringeTestIdle").checked,
+    confirm_hotend_heater_isolated:$("syringeTestHeaterIsolated").checked,
     direction_verified:$("syringeTestDirection").checked
   };
 }

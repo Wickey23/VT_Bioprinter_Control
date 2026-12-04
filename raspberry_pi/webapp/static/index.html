@@ -261,6 +261,8 @@
             <label><input type="checkbox" id="syringeTestMechanics"> Original E motor connected and trial steps/mm checked against actual drive geometry.</label>
             <label><input type="checkbox" id="syringeTestStop"> I am physically at the printer and can immediately cut main power.</label>
             <label><input type="checkbox" id="syringeTestIdle"> Printer idle (including SD jobs); heaters off and cool.</label>
+            <label><input type="checkbox" id="syringeTestHeaterIsolated"> Unheated syringe conversion: with power disconnected, I have physically verified the original hotend heater is electrically disconnected and its wiring secured. The hotend thermistor was removed. (Required for T:-15.)</label>
+            <p class="muted">Do not select this if a hotend heater is still wired. Bed sensor must be valid, both targets and heater outputs must be zero. Marlin thermal faults still stop the test.</p>
             <label><input type="checkbox" id="syringeTestDirection"> Positive E physically verified to advance the plunger (required for water).</label>
           </div>
           <div class="locked-controls">
@@ -282,7 +284,7 @@
         </article>
         <article class="card">
           <div class="card-title"><div><p class="eyebrow">Enderstruder paper calibration</p><h3>Gravimetric E-steps calculator</h3></div><span class="lock-badge">CALCULATOR ONLY</span></div>
-          <p>After the thermal fault is resolved, verify positive direction with an unloaded test. Prime a water-filled syringe into a container, tare the collection vessel, and record the actual mass of expelled water over acknowledged, measured trial moves. Use a suitable balance and record the total commanded positive E travel. No movement or firmware changes are made by this calculator.</p>
+          <p>After physically verifying the unheated hardware conversion or restoring a working hotend sensor, verify positive direction with an unloaded test. Prime a water-filled syringe into a container, tare the collection vessel, and record the actual mass of expelled water over acknowledged, measured trial moves. Use a suitable balance and record the total commanded positive E travel. No movement or firmware changes are made by this calculator.</p>
           <div class="jog-toolbar">
             <label>Trial E-steps/mm<input id="waterCalOldSteps" type="number" min="1000" max="12000" value="10240" step="1"></label>
             <label>Measured syringe inner diameter (mm)<input id="waterCalDiameter" type="number" min="1" max="50" value="14.5" step="0.01"></label>
@@ -982,6 +984,6 @@
     </form>
   </dialog>
 
-  <script src="/static/app.js?v=20261204-x130"></script>
+  <script src="/static/app.js?v=20261204-cold-syringe"></script>
 </body>
 </html>

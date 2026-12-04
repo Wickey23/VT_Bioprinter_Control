@@ -388,8 +388,32 @@ def test_relocated_x_workspace() -> None:
             raise AssertionError(f"Unsafe workspace path accepted: {code!r}")
 
 
+def test_cold_syringe_temperature_gate() -> None:
+    from webapp.cold_syringe import validate_cold_test_temperatures
+    missing = "ok T:-15.00 /0.00 B:19.41 /0.00 @:0 B@:0"
+    normal = "ok T:19.00 /0.00 B:19.41 /0.00 @:0 B@:0"
+    validate_cold_test_temperatures(normal)
+    validate_cold_test_temperatures(missing, heater_isolated=True)
+    for report, isolated in (
+        (missing, False),
+        (missing.replace("B:19.41", "B:-15.00"), True),
+        (missing.replace("T:-15.00 /0.00", "T:-15.00 /200.00"), True),
+        (missing.replace("@:0 B@", "@:30 B@"), True),
+        (missing.replace("B@:0", "B@:10"), True),
+        (missing.replace("B@:0", ""), True),
+        (missing.replace("T:-15.00", "T:100.00"), True),
+    ):
+        try:
+            validate_cold_test_temperatures(report, heater_isolated=isolated)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError(f"Unsafe temperature gate accepted {report!r}")
+
+
 def main() -> int:
     tests = [
+        ("cold syringe temperature gate", test_cold_syringe_temperature_gate),
         ("relocated X workspace", test_relocated_x_workspace),
         ("rigid transform", test_rigid_transform),
         ("G-code parser", test_gcode_parser),

@@ -345,3 +345,8 @@ bash raspberry_pi/update_controller.sh
 ```
 
 It syncs Python dependencies, compiles the controller modules, runs the offline calibration/G-code/quality/vision self-tests, restarts the systemd web service, and performs local health/camera API checks.
+
+
+## Syringe commissioning in the Printer tab (2026-12-04)
+
+Use the new syringe test panel after physically verifying the current printer's commissioning checklist. Begin with the mechanism unloaded and clear of end stops; the first test should be +E 0.1 mm. Use water only after verifying direction. Trial E-steps default to the theoretical Enderstruder value, not a measured calibration. Each test requires fresh checks, fixed 1 mm/min feed, idle SD/host printing, heaters off/cool, and a reachable physical power stop. The API uses the shared serial lock and waits for M400. It never homes or sends EEPROM writes. After successful tests it restores original E steps/speed/acceleration and E coordinate, enables cold extrusion protection at 170 C and sets absolute E mode. A failed test after configuration begins locks commissioning and requires a complete power cycle (including USB) and M503 verification. This is a test tool, not a production calibration or automatic travel-limit system.

@@ -13,6 +13,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from contextlib import contextmanager
 from typing import Any
 
 import serial
@@ -78,6 +79,7 @@ BAUD = 115200
 SAFE_COMMANDS = {"M105", "M114", "M115", "M119", "M503"}
 SERIAL_LOCK = threading.Lock()
 PRINT_RUNNER = PrintRunner()
+MANUAL_MOTION_GATE = threading.Lock()
 
 # Conservative Ender-3 V2 motion envelope. Large jogs are only enabled after
 # this controller has completed a successful home sequence in the current
@@ -130,6 +132,18 @@ class JogRequest(BaseModel):
     axis: str = Field(pattern="^[XYZ]$")
     distance_mm: float
     feed_mm_min: int = Field(default=300, ge=60, le=1200)
+
+
+class SyringeTestRequest(BaseModel):
+    direction: str = Field(pattern="^(positive|negative)$")
+    distance_mm: float = Field(ge=0.1, le=0.5)
+    steps_per_mm: int = Field(ge=1000, le=12000)
+    mode: str = Field(pattern="^(unloaded|water)$")
+    confirm_clearance: bool
+    confirm_mechanics: bool
+    confirm_physical_stop: bool
+    confirm_idle: bool
+    direction_verified: bool = False
 
 
 class CalibrationCorner(BaseModel):
@@ -1047,14 +1061,146 @@ def api_commissioning_update(payload: CommissioningRequest) -> dict[str, Any]:
     return save_commissioning(payload)
 
 
+@contextmanager
+def manual_motion_gate():
+    # Reject concurrent requests rather than queueing manual motion.
+    if not MANUAL_MOTION_GATE.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Another motion/start operation is active.")
+    try:
+        if PRINT_RUNNER.status().get("running"):
+            raise HTTPException(status_code=409, detail="Stop the active print before manual motion.")
+        yield
+    finally:
+        MANUAL_MOTION_GATE.release()
+
+
+def _syringe_checked_command(port, command, response, timeout=6.0):
+    # Require an actual acknowledgement and reject reported failures.
+    port.write((command + "\n").encode("ascii"))
+    port.flush()
+    deadline = time.monotonic() + timeout
+    lines = []
+    while time.monotonic() < deadline:
+        line = port.readline().decode("utf-8", errors="replace").strip()
+        if not line:
+            continue
+        lines.append(line)
+        response.append(f"{command}: {line}")
+        if any(word in line.lower() for word in (
+            "error", "unknown command", "prevented", "halted", "killed", "resend"
+        )):
+            raise RuntimeError(f"{command}: {line}")
+        if line == "ok" or line.startswith("ok "):
+            return lines
+    raise RuntimeError(f"Timed out on {command}; motion state may be uncertain.")
+
+
+def _syringe_e_setting(lines, code):
+    for line in lines:
+        match = re.search(rf"\b{code}\s+.*?\bE(-?\d+(?:\.\d+)?)", line)
+        if match:
+            value = float(match.group(1))
+            if 0 < value <= 100000:
+                return value
+    raise RuntimeError(f"Cannot read original {code} E setting; refusing movement.")
+
+
+@app.post("/api/printer/syringe-test", dependencies=[Depends(require_token)])
+def api_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
+    if not all((payload.confirm_clearance, payload.confirm_mechanics,
+                payload.confirm_physical_stop, payload.confirm_idle)):
+        raise HTTPException(status_code=409, detail="Confirm all physical syringe test checks for this individual move.")
+    if payload.mode == "unloaded" and payload.distance_mm not in (0.1, 0.2):
+        raise HTTPException(status_code=400, detail="Unloaded test allows only 0.1 or 0.2 mm.")
+    if payload.mode == "water" and (not payload.direction_verified or payload.distance_mm not in (0.1, 0.2, 0.5)):
+        raise HTTPException(status_code=409, detail="Water test requires verified direction and a 0.1, 0.2 or 0.5 mm move.")
+    target = chosen_printer()
+    if not target:
+        raise HTTPException(status_code=409, detail="No printer serial interface found.")
+    response = []
+    changed = False
+    with manual_motion_gate():
+        if not read_commissioning()["unlocked"]:
+            raise HTTPException(status_code=423, detail="Complete the current printer commissioning checklist first.")
+        if not SERIAL_LOCK.acquire(blocking=False):
+            raise HTTPException(status_code=409, detail="Serial port busy. No syringe motion sent; retry after it is idle.")
+        try:
+            with serial.Serial(target["device"], BAUD, timeout=0.25, write_timeout=2, exclusive=True) as port:
+                time.sleep(1.5)
+                port.reset_input_buffer()
+                port.write(b"\n")
+                port.flush()
+                time.sleep(0.35)
+                port.reset_input_buffer()
+                def send(command, timeout=6.0):
+                    return _syringe_checked_command(port, command, response, timeout)
+                identity = send("M115")
+                if not any("FIRMWARE_NAME:Marlin" in line and "Ender-3 V2" in line for line in identity):
+                    raise RuntimeError("Expected Marlin Ender-3 V2 identity not confirmed.")
+                sd = send("M27")
+                if not any("not sd printing" in line.lower() for line in sd):
+                    raise RuntimeError("SD printing idle state not confirmed.")
+                send("M400", 10)
+                settings = send("M503")
+                old_steps, old_feed, old_accel = (
+                    _syringe_e_setting(settings, code) for code in ("M92", "M203", "M201")
+                )
+                pos = parse_m114_response(send("M114"))
+                if "e" not in pos:
+                    raise RuntimeError("Original E coordinate could not be read.")
+                temps = " ".join(send("M105"))
+                for label in ("T", "B"):
+                    match = re.search(rf"(?:^|\s){label}:\s*(-?\d+(?:\.\d+)?)\s*/\s*(-?\d+(?:\.\d+)?)", temps)
+                    if not match or not (0 <= float(match.group(1)) <= 50) or float(match.group(2)) != 0:
+                        raise RuntimeError("Heaters must be off and below 50 C before syringe testing.")
+                changed = True
+                send(f"M92 E{payload.steps_per_mm}")
+                send("M203 E0.2")
+                send("M201 E1")
+                actual = send("M503")
+                if abs(_syringe_e_setting(actual, "M92") - payload.steps_per_mm) > 0.1 or _syringe_e_setting(actual, "M203") > 0.21 or _syringe_e_setting(actual, "M201") > 1.01:
+                    raise RuntimeError("Temporary syringe settings could not be verified.")
+                send("M302 S0")
+                send("M83")
+                distance = payload.distance_mm * (1 if payload.direction == "positive" else -1)
+                send(f"G1 E{distance:.3f} F1")
+                send("M400", 40)
+                # Restore original E mechanics/coordinate; restore cold prevention
+                # to the conservative 170 C threshold and absolute E mode.
+                send("M302 S170 P0")
+                send(f"M92 E{old_steps:g}")
+                send(f"M203 E{old_feed:g}")
+                send(f"M201 E{old_accel:g}")
+                send(f"G92 E{pos['e']:g}")
+                send("M82")
+                restored = send("M503")
+                for code, expected in (("M92", old_steps), ("M203", old_feed), ("M201", old_accel)):
+                    if abs(_syringe_e_setting(restored, code) - expected) > 0.01:
+                        raise RuntimeError(f"{code} restoration not verified.")
+        except (RuntimeError, ValueError, HTTPException, serial.SerialException, OSError) as exc:
+            if changed:
+                save_commissioning(CommissioningRequest(
+                    motors_connected=False, endstops_verified=False, workspace_clear=False,
+                    main_power_ready=False, physical_stop_ready=False
+                ))
+                raise HTTPException(status_code=409, detail=f"TEST INTERRUPTED: {exc}. Cut printer power, disconnect USB to remove back-power, then restart and verify M503 before re-commissioning. Do not retry blindly.") from exc
+            raise HTTPException(status_code=409, detail=f"Test refused before configuration/motion: {exc}") from exc
+        finally:
+            SERIAL_LOCK.release()
+    return {"ok": True, "commanded_mm": distance, "response": response,
+            "settings_restored": True, "physical_motion_verified": False}
+
+
 @app.post("/api/printer/jog", dependencies=[Depends(require_token)])
 def api_printer_jog(payload: JogRequest) -> dict[str, Any]:
-    return serial_motion(payload.axis, payload.distance_mm, payload.feed_mm_min)
+    with manual_motion_gate():
+        return serial_motion(payload.axis, payload.distance_mm, payload.feed_mm_min)
 
 
 @app.post("/api/printer/home-center", dependencies=[Depends(require_token)])
 def api_printer_home_center() -> dict[str, Any]:
-    return home_and_center()
+    with manual_motion_gate():
+        return home_and_center()
 
 
 @app.post("/api/printer/emergency-stop", dependencies=[Depends(require_token)])
@@ -1569,6 +1715,11 @@ def _motion_only_gcode(gcode: str) -> str:
 
 @app.post("/api/print/dry-run", dependencies=[Depends(require_token)])
 def api_print_dry_run(payload: DryRunStartRequest) -> dict[str, Any]:
+    with manual_motion_gate():
+        return _api_print_dry_run(payload)
+
+
+def _api_print_dry_run(payload: DryRunStartRequest) -> dict[str, Any]:
     if not payload.confirm_physical_stop_available:
         raise HTTPException(
             status_code=409,
@@ -1635,6 +1786,11 @@ def api_print_status() -> dict[str, Any]:
 
 @app.post("/api/print/start", dependencies=[Depends(require_token)])
 def api_print_start(payload: PrintStartRequest) -> dict[str, Any]:
+    with manual_motion_gate():
+        return _api_print_start(payload)
+
+
+def _api_print_start(payload: PrintStartRequest) -> dict[str, Any]:
     if not payload.confirm_physical_stop_available:
         raise HTTPException(
             status_code=409,

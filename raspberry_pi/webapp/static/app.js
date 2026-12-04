@@ -162,6 +162,7 @@ async function loadCommissioning(){
   lockBadge($("motionBadge"),c.unlocked);
   document.querySelectorAll(".jog-btn").forEach(b=>b.disabled=!c.unlocked);
   $("homeCenter").disabled=!c.unlocked;
+  refreshSyringeTestControls();
   $("commissioningMessage").textContent=c.unlocked
     ?"Motion gate is open. Home + Center establishes the reference required for 5/10/25 mm jogs and software travel limits."
     :"Complete every checklist item to enable motion.";
@@ -244,6 +245,42 @@ async function jog(axis,sign){
   }
 }
 
+let syringeTestBusy=false;
+function refreshSyringeTestControls(){
+  const water=$("syringeTestMode").value==="water";
+  if(!water&&$("syringeTestStep").value==="0.5")$("syringeTestStep").value="0.1";
+  const checks=["syringeTestClear","syringeTestMechanics","syringeTestStop","syringeTestIdle"];
+  const steps=Number($("syringeTestEsteps").value);
+  const ready=!!state.commissioning?.unlocked&&!syringeTestBusy&&checks.every(id=>$(id).checked)&&(!water||$("syringeTestDirection").checked)&&Number.isInteger(steps)&&steps>=1000&&steps<=12000;
+  lockBadge($("syringeTestBadge"),ready);
+  $("syringeTestExtrude").disabled=!ready;
+  $("syringeTestRetract").disabled=!ready;
+}
+async function syringeTest(direction){
+  if(syringeTestBusy)return;
+  const payload={
+    direction, distance_mm:Number($("syringeTestStep").value),
+    steps_per_mm:Number($("syringeTestEsteps").value), mode:$("syringeTestMode").value,
+    confirm_clearance:$("syringeTestClear").checked, confirm_mechanics:$("syringeTestMechanics").checked,
+    confirm_physical_stop:$("syringeTestStop").checked, confirm_idle:$("syringeTestIdle").checked,
+    direction_verified:$("syringeTestDirection").checked
+  };
+  if(!confirm("Send one "+payload.distance_mm+" mm "+direction+" E-axis move? Keep the physical power cutoff within reach."))return;
+  syringeTestBusy=true;
+  refreshSyringeTestControls();
+  $("syringeTestLog").textContent="Running bounded E-axis test. Observe the drive.";
+  try{
+    const d=await api("/api/printer/syringe-test",{method:"POST",body:JSON.stringify(payload)});
+    $("syringeTestLog").textContent=["Firmware acknowledged "+d.commanded_mm+" mm E move and M400.", "Observe actual direction/travel; this is not calibration proof.", "Temporary E settings restored.",...(d.response||[])].join("\n");
+  }catch(e){
+    $("syringeTestLog").textContent="ERROR: "+e.message;
+    $("syringeTestDirection").checked=false;
+  }finally{
+    document.querySelectorAll("#syringeTestChecks input").forEach(input=>input.checked=false);
+    syringeTestBusy=false;
+    await loadCommissioning().catch(()=>{state.commissioning=null;refreshSyringeTestControls()});
+  }
+}
 async function camera(){
   try{
     const c=await api("/api/camera/status");
@@ -2251,6 +2288,9 @@ document.querySelectorAll(".safe-command").forEach(b=>b.onclick=async()=>{
 
 document.querySelectorAll(".jog-btn").forEach(b=>b.onclick=()=>jog(b.dataset.axis,b.dataset.sign));
 $("homeCenter").onclick=()=>homeCenter();
+$("syringeTestExtrude").onclick=()=>syringeTest("positive");
+$("syringeTestRetract").onclick=()=>syringeTest("negative");
+document.querySelectorAll("#syringeTestChecks input,#syringeTestMode,#syringeTestStep,#syringeTestEsteps").forEach(input=>input.addEventListener("input",refreshSyringeTestControls));
 
 $("saveCommissioning").onclick=()=>saveCommissioning().catch(e=>$("commissioningMessage").textContent=e.message);
 $("lockMotion").onclick=()=>lockMotion().catch(e=>$("commissioningMessage").textContent=e.message);

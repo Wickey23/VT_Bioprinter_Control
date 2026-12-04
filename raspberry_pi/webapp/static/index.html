@@ -297,7 +297,7 @@
           </div>
           <div class="locked-controls">
             <button id="waterCalCalculate" class="primary">Calculate E-steps</button>
-            <button id="waterCalUseTrial" class="secondary" disabled>Copy result to syringe test field</button>
+            <button id="waterCalUseTrial" class="secondary" disabled>Copy trial result to syringe and print fields</button>
           </div>
           <pre id="waterCalOutput">No measured calibration result yet.</pre>
           <p class="muted">Paper reference: Cordova et al., HardwareX 17 (2024), e00510, doi:10.1016/j.ohx.2024.e00510. Repeat 3–5 independent measurements; reject leaks, bubbles, stalls, lost steps and poor weighing resolution. A copied result remains a trial value, not a calibrated printer setting. Do not mark print calibration complete from this calculator alone.</p>
@@ -695,9 +695,11 @@
             <label><input id="confirmXClearance" type="checkbox"> Enderstruder and relocated X-endstop clearance are physically verified for homing</label>
             <label><input id="confirmSurfaceClean" type="checkbox"> Print surface is clean and ready</label>
             <label><input id="printManualSupervision" type="checkbox"> First 14G lattice only: I will supervise the entire print in person without D405 monitoring</label>
-            <label>Measured calibrated E-steps/mm<input id="printCalibratedEsteps" type="number" min="1000" max="12000" step="1" placeholder="Measured value"></label>
+            <label>E-steps/mm (verify experimentally before printing)<input id="printCalibratedEsteps" type="number" min="1000" max="12000" step="1" value="10240"></label>
+            <p class="muted">Enderstruder reference: 10,240 theoretical steps/mm (200 full steps/rev × 16 microsteps × 4:1 / 1.25 mm pitch). This is a starting value, not a measured calibration. Replace with the experimentally verified value for this machine. <a href="https://doi.org/10.1016/j.ohx.2024.e00510" target="_blank" rel="noopener noreferrer">Cordova et al. (2024), Eq. 2–4</a>.</p>
+            <button id="printPaperEsteps" class="secondary" type="button">Restore paper starting value (10,240)</button>
             <label><input id="printReverseE" type="checkbox" checked> Reverse firmware E direction (same mapping as verified test)</label>
-            <label><input id="printExtrusionVerified" type="checkbox"> Selected motor direction and measured E-steps physically verified; material flow checked</label>
+            <label><input id="printExtrusionVerified" type="checkbox"> Selected motor direction and the entered E-steps physically verified by calibration; material flow checked (paper value alone does not qualify)</label>
             <label><input id="printHeaterIsolated" type="checkbox"> Original hotend heater electrically disconnected, removed sensor, secured wiring (required for T:-15)</label>
             <label><input id="printZPlungerClear" type="checkbox"> Verified nozzle/bed Z origin, full homing clearance, usable bed region and sufficient plunger stroke</label>
           </div>

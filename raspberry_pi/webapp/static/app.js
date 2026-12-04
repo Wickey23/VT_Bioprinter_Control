@@ -415,6 +415,10 @@ $("waterCalCalculate").onclick=calculateWaterCalibration;
 $("waterCalUseTrial").onclick=()=>{
   if(syringeTestBusy||waterCalTrial===null)return;
   $("syringeTestEsteps").value=String(waterCalTrial);
+  if(!state.printState?.running){
+    $("printCalibratedEsteps").value=String(waterCalTrial);
+    invalidatePrintExtrusionConfirmation();
+  }
   document.querySelectorAll("#syringeTestChecks input").forEach(input=>input.checked=false);
   $("syringeRunClearance").checked=false;
   refreshSyringeTestControls();
@@ -2525,6 +2529,20 @@ $("loadGcode").onclick=()=>loadGcodeFile();
 $("clearGcode").onclick=()=>clearGcode().catch(e=>$("planMessage").textContent=e.message);
 $("sliceStl").onclick=()=>sliceStlForSyringe();
 $("generateFirstLattice").onclick=()=>generateFirstLattice();
+function invalidatePrintExtrusionConfirmation(){
+  $("printExtrusionVerified").checked=false;
+  $("slicerEstepsCalibrated").checked=false;
+  $("slicerMotorDirectionVerified").checked=false;
+  updatePrintStartReadiness();
+}
+$("printPaperEsteps").onclick=()=>{
+  if(state.printState?.running)return;
+  $("printCalibratedEsteps").value="10240";
+  invalidatePrintExtrusionConfirmation();
+  $("printRunnerMessage").textContent="Paper starting value loaded. Verify actual hardware calibration and direction before regenerating the lattice and printing.";
+};
+$("printCalibratedEsteps").addEventListener("input",invalidatePrintExtrusionConfirmation);
+$("printReverseE").addEventListener("change",invalidatePrintExtrusionConfirmation);
 $("printReverseE").onchange=()=>{$("printExtrusionVerified").checked=false;};
 $("reverseSyringeMotor").addEventListener("change",()=>{$("printReverseE").checked=$("reverseSyringeMotor").checked;$("printExtrusionVerified").checked=false;});
 $("preview3dMode").onclick=()=>setPreviewMode("3d");

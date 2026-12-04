@@ -366,3 +366,5 @@ Operator requested X maximum 130 mm. Host limits are X 0–130, Y 0–220, Z 0�
 ## Electrically isolated unheated syringe conversion
 
 For manual syringe commissioning only, the observed absent-hotend-sensor value T:-15.00 can pass the host gate when a qualified operator has physically verified the original hotend heater is electrically disconnected and leads are secured, and explicitly confirms that condition for each test/run. Both heater targets and reported outputs must be zero, the bed sensor must remain valid and cool, and all other commissioning checks remain mandatory. Marlin thermal protections are unchanged. Any actual firmware error aborts the test; this does not authorize bypassing firmware faults or change physical-print readiness. No firmware flash or EEPROM write is introduced.
+
+Manual syringe tests now support software E reversal and unloaded speeds 1/2/3/5 mm/min. Direction verification is required above 1 mm/min; water mode is limited to 1 mm/min. Reversal must be physically verified and is separate from hardware wiring. Continuous travel/lease limits remain unchanged.

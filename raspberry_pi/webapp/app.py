@@ -149,6 +149,8 @@ class SyringeTestRequest(BaseModel):
     confirm_physical_stop: bool
     confirm_idle: bool
     confirm_hotend_heater_isolated: bool = False
+    reverse_e: bool = False
+    feed_mm_min: int = Field(default=1, ge=1, le=5)
     direction_verified: bool = False
     run_id: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
     run_limit_mm: float | None = Field(default=None, ge=0.5, le=2.0)
@@ -1204,6 +1206,12 @@ def api_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
 
 
 def _perform_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
+    if payload.feed_mm_min not in (1, 2, 3, 5):
+        raise HTTPException(status_code=400, detail="Choose 1, 2, 3 or 5 mm/min.")
+    if payload.mode == "water" and payload.feed_mm_min != 1:
+        raise HTTPException(status_code=400, detail="Use 1 mm/min for water calibration.")
+    if payload.feed_mm_min > 1 and not payload.direction_verified:
+        raise HTTPException(status_code=409, detail="Verify motor direction at 1 mm/min before faster moves.")
     if not all((payload.confirm_clearance, payload.confirm_mechanics,
                 payload.confirm_physical_stop, payload.confirm_idle)):
         raise HTTPException(status_code=409, detail="Confirm all physical syringe test checks for this individual move.")
@@ -1264,7 +1272,7 @@ def _perform_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
                     raise RuntimeError("Temporary syringe settings could not be verified.")
                 send("M302 S0")
                 send("M83")
-                sign = 1 if payload.direction == "positive" else -1
+                sign = (1 if payload.direction == "positive" else -1) * (-1 if payload.reverse_e else 1)
                 if payload.run_id:
                     # Exactly one small segment may be in the planner at a time.
                     # Never enqueue the next segment after a stop or lost lease.
@@ -1275,12 +1283,12 @@ def _perform_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
                             stop_reason = "stopped_or_lease_expired"
                             break
                         chunk = sign * SYRINGE_RUN_CHUNK_MM
-                        send(f"G1 E{chunk:.3f} F1")
+                        send(f"G1 E{chunk:.3f} F{payload.feed_mm_min}")
                         send("M400", 10)
                         distance += chunk
                 else:
                     distance = sign * payload.distance_mm
-                    send(f"G1 E{distance:.3f} F1")
+                    send(f"G1 E{distance:.3f} F{payload.feed_mm_min}")
                     send("M400", 40)
                 # Restore original E mechanics/coordinate; restore cold prevention
                 # to the conservative 170 C threshold and absolute E mode.
@@ -1304,7 +1312,7 @@ def _perform_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
             raise HTTPException(status_code=409, detail=f"Test refused before configuration/motion: {exc}") from exc
         finally:
             SERIAL_LOCK.release()
-    return {"ok": True, "commanded_mm": round(distance, 3), "response": response,
+    return {"ok": True, "commanded_mm": round(distance * (-1 if payload.reverse_e else 1), 3), "firmware_e_mm": round(distance, 3), "feed_mm_min": payload.feed_mm_min, "response": response,
             "settings_restored": True, "physical_motion_verified": False,
             "stop_reason": stop_reason}
 

@@ -254,8 +254,10 @@
             <label>Test mode<select id="syringeTestMode"><option value="unloaded">Unloaded motor direction</option><option value="water">Water only, direction verified</option></select></label>
             <label>Plunger travel<select id="syringeTestStep"><option value="0.1">0.1 mm</option><option value="0.2">0.2 mm</option><option value="0.5">0.5 mm (water only)</option></select></label>
             <label>Trial E-steps/mm<input id="syringeTestEsteps" type="number" min="1000" max="12000" step="1" value="10240"></label>
+            <label>Plunger speed<select id="syringeTestFeed"><option value="1">1 mm/min (calibration)</option><option value="2">2 mm/min</option><option value="3">3 mm/min</option><option value="5">5 mm/min (unloaded only)</option></select></label>
+            <label><input type="checkbox" id="reverseSyringeMotor" checked> Reverse E motor direction in software (verify unloaded)</label>
           </div>
-          <p class="muted">10,240 is theoretical for 200 steps/rev, 16 microsteps, 4:1 reduction and 1.25 mm screw pitch. Confirm the actual mechanism. Test speed is fixed at 1 mm/min; there is no automatic E travel limit.</p>
+          <p class="muted">10,240 is theoretical for 200 steps/rev, 16 microsteps, 4:1 reduction and 1.25 mm screw pitch. Confirm the actual mechanism. Start at 1 mm/min, then increase unloaded speed after direction verification. Water calibration stays at 1 mm/min. There is no automatic physical E travel limit.</p>
           <div class="checklist" id="syringeTestChecks">
             <label><input type="checkbox" id="syringeTestClear"> Drive has safe free travel; unloaded or water syringe with open outlet, no hands near moving parts.</label>
             <label><input type="checkbox" id="syringeTestMechanics"> Original E motor connected and trial steps/mm checked against actual drive geometry.</label>
@@ -263,7 +265,7 @@
             <label><input type="checkbox" id="syringeTestIdle"> Printer idle (including SD jobs); heaters off and cool.</label>
             <label><input type="checkbox" id="syringeTestHeaterIsolated"> Unheated syringe conversion: with power disconnected, I have physically verified the original hotend heater is electrically disconnected and its wiring secured. The hotend thermistor was removed. (Required for T:-15.)</label>
             <p class="muted">Do not select this if a hotend heater is still wired. Bed sensor must be valid, both targets and heater outputs must be zero. Marlin thermal faults still stop the test.</p>
-            <label><input type="checkbox" id="syringeTestDirection"> Positive E physically verified to advance the plunger (required for water).</label>
+            <label><input type="checkbox" id="syringeTestDirection"> Selected logical Extrude direction physically verified to advance the plunger (required for water, faster motion and continuous running).</label>
           </div>
           <div class="locked-controls">
             <button id="syringeTestExtrude" class="primary" disabled>Extrude (+E)</button>
@@ -278,7 +280,7 @@
             <label><input type="checkbox" id="syringeRunClearance"> Direction is verified and the drive has at least the selected free travel plus clearance in that direction.</label>
             <label><input type="checkbox" id="syringeRunToggle" role="switch" disabled> Run syringe motor — turn OFF to stop</label>
           </div>
-          <p class="muted">Runs at 1 mm/min until switched off or the selected travel limit is reached. A lost browser heartbeat stops further segments after at most 4 seconds plus the current 0.05 mm segment. Stay at the printer. Switch OFF and wait for the stopped status before changing direction. Never leave running unattended.</p>
+          <p class="muted">Runs at selected plunger speed until switched off or the selected travel limit is reached. A lost browser heartbeat stops further segments after at most 4 seconds plus the current 0.05 mm segment. Stay at the printer. Switch OFF and wait for the stopped status before changing direction. Never leave running unattended.</p>
           <p class="muted">If anything binds or moves unexpectedly, cut printer power. Software stop may wait for the serial lock. Successful tests restore previous E-steps, speed and acceleration, set absolute E mode and re-enable cold extrusion prevention at 170 °C.</p>
           <pre id="syringeTestLog">No syringe tests sent.</pre>
         </article>
@@ -984,6 +986,6 @@
     </form>
   </dialog>
 
-  <script src="/static/app.js?v=20261204-cold-syringe"></script>
+  <script src="/static/app.js?v=20261204-reverse-speed"></script>
 </body>
 </html>

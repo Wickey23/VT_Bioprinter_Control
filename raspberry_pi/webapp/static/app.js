@@ -253,6 +253,7 @@ let syringeRunHeartbeat=null;
 function refreshSyringeTestControls(){
   const water=$("syringeTestMode").value==="water";
   if(!water&&$("syringeTestStep").value==="0.5")$("syringeTestStep").value="0.1";
+  if(water||!$("syringeTestDirection").checked)$("syringeTestFeed").value="1";
   const checks=["syringeTestClear","syringeTestMechanics","syringeTestStop","syringeTestIdle"];
   const steps=Number($("syringeTestEsteps").value);
   const ready=!!state.commissioning?.unlocked&&!syringeTestBusy&&checks.every(id=>$(id).checked)&&(!water||$("syringeTestDirection").checked)&&Number.isInteger(steps)&&steps>=1000&&steps<=12000;
@@ -260,7 +261,7 @@ function refreshSyringeTestControls(){
   $("syringeTestExtrude").disabled=!ready;
   $("syringeTestRetract").disabled=!ready;
   $("syringeRunToggle").disabled=syringeTestBusy?!syringeRunWanted:!(ready&&$("syringeTestDirection").checked&&$("syringeRunClearance").checked);
-  document.querySelectorAll("#syringeTestChecks input,#syringeTestMode,#syringeTestStep,#syringeTestEsteps,#syringeRunDirection,#syringeRunLimit,#syringeRunClearance").forEach(input=>input.disabled=syringeTestBusy);
+  document.querySelectorAll("#syringeTestChecks input,#syringeTestMode,#syringeTestStep,#syringeTestEsteps,#syringeTestFeed,#reverseSyringeMotor,#syringeRunDirection,#syringeRunLimit,#syringeRunClearance").forEach(input=>input.disabled=syringeTestBusy);
 }
 function syringeTestPayload(direction){
   return {
@@ -269,6 +270,8 @@ function syringeTestPayload(direction){
     confirm_clearance:$("syringeTestClear").checked, confirm_mechanics:$("syringeTestMechanics").checked,
     confirm_physical_stop:$("syringeTestStop").checked, confirm_idle:$("syringeTestIdle").checked,
     confirm_hotend_heater_isolated:$("syringeTestHeaterIsolated").checked,
+    reverse_e:$("reverseSyringeMotor").checked,
+    feed_mm_min:Number($("syringeTestFeed").value),
     direction_verified:$("syringeTestDirection").checked
   };
 }
@@ -312,7 +315,7 @@ async function startSyringeRun(){
   const direction=$("syringeRunDirection").value;
   const limit=Number($("syringeRunLimit").value);
   const payload={...syringeTestPayload(direction),distance_mm:0.1,run_limit_mm:limit,confirm_run_clearance:$("syringeRunClearance").checked};
-  if(!confirm("Run "+direction+" E at 1 mm/min for up to "+limit+" mm? Stay at the printer; turn the switch off to stop.")){
+  if(!confirm("Run "+direction+" E at "+payload.feed_mm_min+" mm/min for up to "+limit+" mm? Stay at the printer; turn the switch off to stop.")){
     $("syringeRunToggle").checked=false;
     return;
   }
@@ -2423,8 +2426,9 @@ document.querySelectorAll(".jog-btn").forEach(b=>b.onclick=()=>jog(b.dataset.axi
 $("homeCenter").onclick=()=>homeCenter();
 $("syringeTestExtrude").onclick=()=>syringeTest("positive");
 $("syringeTestRetract").onclick=()=>syringeTest("negative");
-document.querySelectorAll("#syringeTestChecks input,#syringeTestMode,#syringeTestStep,#syringeTestEsteps,#syringeRunDirection,#syringeRunLimit,#syringeRunClearance").forEach(input=>input.addEventListener("input",refreshSyringeTestControls));
+document.querySelectorAll("#syringeTestChecks input,#syringeTestMode,#syringeTestStep,#syringeTestEsteps,#syringeTestFeed,#reverseSyringeMotor,#syringeRunDirection,#syringeRunLimit,#syringeRunClearance").forEach(input=>input.addEventListener("input",refreshSyringeTestControls));
 $("syringeRunToggle").onchange=()=>$("syringeRunToggle").checked?startSyringeRun():stopSyringeRun();
+$("reverseSyringeMotor").onchange=()=>{ $("syringeTestDirection").checked=false; $("syringeRunClearance").checked=false; $("slicerMotorDirectionVerified").checked=false; $("slicerEstepsCalibrated").checked=false; refreshSyringeTestControls(); };
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stopSyringeRun();});
 
 $("saveCommissioning").onclick=()=>saveCommissioning().catch(e=>$("commissioningMessage").textContent=e.message);

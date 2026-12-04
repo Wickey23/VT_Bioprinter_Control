@@ -80,6 +80,10 @@ SAFE_COMMANDS = {"M105", "M114", "M115", "M119", "M503"}
 SERIAL_LOCK = threading.Lock()
 PRINT_RUNNER = PrintRunner()
 MANUAL_MOTION_GATE = threading.Lock()
+SYRINGE_RUN_LOCK = threading.Lock()
+SYRINGE_RUN_LEASE_S = 4.0
+SYRINGE_RUN_CHUNK_MM = 0.05
+SYRINGE_RUN = {"id": None, "expires": 0.0, "active": False, "stopped": True}
 
 # Conservative Ender-3 V2 motion envelope. Large jogs are only enabled after
 # this controller has completed a successful home sequence in the current
@@ -144,6 +148,13 @@ class SyringeTestRequest(BaseModel):
     confirm_physical_stop: bool
     confirm_idle: bool
     direction_verified: bool = False
+    run_id: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
+    run_limit_mm: float | None = Field(default=None, ge=0.5, le=2.0)
+    confirm_run_clearance: bool = False
+
+
+class SyringeRunLeaseRequest(BaseModel):
+    run_id: str = Field(pattern="^[0-9a-f]{32}$")
 
 
 class CalibrationCorner(BaseModel):
@@ -1058,7 +1069,11 @@ def api_commissioning_status() -> dict[str, Any]:
 
 @app.post("/api/commissioning", dependencies=[Depends(require_token)])
 def api_commissioning_update(payload: CommissioningRequest) -> dict[str, Any]:
-    return save_commissioning(payload)
+    result = save_commissioning(payload)
+    if not result["unlocked"]:
+        with SYRINGE_RUN_LOCK:
+            SYRINGE_RUN["stopped"] = True
+    return result
 
 
 @contextmanager
@@ -1105,8 +1120,84 @@ def _syringe_e_setting(lines, code):
     raise RuntimeError(f"Cannot read original {code} E setting; refusing movement.")
 
 
+def _syringe_lease_valid(run_id: str) -> bool:
+    # Caller holds SYRINGE_RUN_LOCK. Expired leases cannot be revived.
+    return (
+        SYRINGE_RUN["id"] == run_id
+        and not SYRINGE_RUN["stopped"]
+        and time.monotonic() < SYRINGE_RUN["expires"]
+    )
+
+
+@app.post("/api/printer/syringe-run/arm", dependencies=[Depends(require_token)])
+def api_syringe_run_arm() -> dict[str, Any]:
+    if not read_commissioning()["unlocked"]:
+        raise HTTPException(status_code=423, detail="Commission this printer first.")
+    if PRINT_RUNNER.status().get("running"):
+        raise HTTPException(status_code=409, detail="A print is active.")
+    with SYRINGE_RUN_LOCK:
+        current = SYRINGE_RUN["id"]
+        if SYRINGE_RUN["active"] or (current and _syringe_lease_valid(current)):
+            raise HTTPException(status_code=409, detail="Another syringe run is active or armed.")
+        run_id = secrets.token_hex(16)
+        SYRINGE_RUN.update(id=run_id, expires=time.monotonic()+SYRINGE_RUN_LEASE_S,
+                           active=False, stopped=False)
+    return {"run_id": run_id, "lease_seconds": SYRINGE_RUN_LEASE_S}
+
+
+@app.post("/api/printer/syringe-run/heartbeat", dependencies=[Depends(require_token)])
+def api_syringe_run_heartbeat(payload: SyringeRunLeaseRequest) -> dict[str, Any]:
+    with SYRINGE_RUN_LOCK:
+        valid = _syringe_lease_valid(payload.run_id)
+        if valid:
+            SYRINGE_RUN["expires"] = time.monotonic()+SYRINGE_RUN_LEASE_S
+        return {"valid": valid}
+
+
+@app.post("/api/printer/syringe-run/stop", dependencies=[Depends(require_token)])
+def api_syringe_run_stop(payload: SyringeRunLeaseRequest) -> dict[str, Any]:
+    with SYRINGE_RUN_LOCK:
+        if SYRINGE_RUN["id"] == payload.run_id:
+            SYRINGE_RUN["stopped"] = True
+    return {"stop_requested": True}
+
+
+def _syringe_run_continue(run_id: str) -> bool:
+    with SYRINGE_RUN_LOCK:
+        valid = _syringe_lease_valid(run_id) and SYRINGE_RUN["active"]
+    return bool(valid and read_commissioning()["unlocked"])
+
+
+@contextmanager
+def syringe_run_session(payload: SyringeTestRequest):
+    if payload.run_id is None:
+        if payload.run_limit_mm is not None:
+            raise HTTPException(status_code=400, detail="Run limit requires an armed session.")
+        yield
+        return
+    if not payload.direction_verified or not payload.confirm_run_clearance:
+        raise HTTPException(status_code=409, detail="Verify direction and full free travel before continuous running.")
+    if payload.run_limit_mm not in (0.5, 1.0, 2.0):
+        raise HTTPException(status_code=400, detail="Run travel limit must be 0.5, 1 or 2 mm.")
+    with SYRINGE_RUN_LOCK:
+        if not _syringe_lease_valid(payload.run_id) or SYRINGE_RUN["active"]:
+            raise HTTPException(status_code=409, detail="Run is stopped, expired, or already active.")
+        SYRINGE_RUN["active"] = True
+    try:
+        yield
+    finally:
+        with SYRINGE_RUN_LOCK:
+            if SYRINGE_RUN["id"] == payload.run_id:
+                SYRINGE_RUN.update(active=False, stopped=True, expires=0.0)
+
+
 @app.post("/api/printer/syringe-test", dependencies=[Depends(require_token)])
 def api_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
+    with syringe_run_session(payload):
+        return _perform_syringe_test(payload)
+
+
+def _perform_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
     if not all((payload.confirm_clearance, payload.confirm_mechanics,
                 payload.confirm_physical_stop, payload.confirm_idle)):
         raise HTTPException(status_code=409, detail="Confirm all physical syringe test checks for this individual move.")
@@ -1119,6 +1210,8 @@ def api_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail="No printer serial interface found.")
     response = []
     changed = False
+    distance = 0.0
+    stop_reason = "single_move"
     with manual_motion_gate():
         if not read_commissioning()["unlocked"]:
             raise HTTPException(status_code=423, detail="Complete the current printer commissioning checklist first.")
@@ -1153,6 +1246,10 @@ def api_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
                     match = re.search(rf"(?:^|\s){label}:\s*(-?\d+(?:\.\d+)?)\s*/\s*(-?\d+(?:\.\d+)?)", temps)
                     if not match or not (0 <= float(match.group(1)) <= 50) or float(match.group(2)) != 0:
                         raise RuntimeError("Heaters must be off and below 50 C before syringe testing.")
+                if payload.run_id and not _syringe_run_continue(payload.run_id):
+                    return {"ok": True, "commanded_mm": 0.0, "response": response,
+                            "settings_restored": True, "physical_motion_verified": False,
+                            "stop_reason": "stopped_before_motion"}
                 changed = True
                 send(f"M92 E{payload.steps_per_mm}")
                 send("M203 E0.2")
@@ -1162,9 +1259,24 @@ def api_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
                     raise RuntimeError("Temporary syringe settings could not be verified.")
                 send("M302 S0")
                 send("M83")
-                distance = payload.distance_mm * (1 if payload.direction == "positive" else -1)
-                send(f"G1 E{distance:.3f} F1")
-                send("M400", 40)
+                sign = 1 if payload.direction == "positive" else -1
+                if payload.run_id:
+                    # Exactly one small segment may be in the planner at a time.
+                    # Never enqueue the next segment after a stop or lost lease.
+                    total = int(round(payload.run_limit_mm / SYRINGE_RUN_CHUNK_MM))
+                    stop_reason = "travel_limit"
+                    for _ in range(total):
+                        if not _syringe_run_continue(payload.run_id):
+                            stop_reason = "stopped_or_lease_expired"
+                            break
+                        chunk = sign * SYRINGE_RUN_CHUNK_MM
+                        send(f"G1 E{chunk:.3f} F1")
+                        send("M400", 10)
+                        distance += chunk
+                else:
+                    distance = sign * payload.distance_mm
+                    send(f"G1 E{distance:.3f} F1")
+                    send("M400", 40)
                 # Restore original E mechanics/coordinate; restore cold prevention
                 # to the conservative 170 C threshold and absolute E mode.
                 send("M302 S170 P0")
@@ -1187,8 +1299,9 @@ def api_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
             raise HTTPException(status_code=409, detail=f"Test refused before configuration/motion: {exc}") from exc
         finally:
             SERIAL_LOCK.release()
-    return {"ok": True, "commanded_mm": distance, "response": response,
-            "settings_restored": True, "physical_motion_verified": False}
+    return {"ok": True, "commanded_mm": round(distance, 3), "response": response,
+            "settings_restored": True, "physical_motion_verified": False,
+            "stop_reason": stop_reason}
 
 
 @app.post("/api/printer/jog", dependencies=[Depends(require_token)])
@@ -1205,6 +1318,8 @@ def api_printer_home_center() -> dict[str, Any]:
 
 @app.post("/api/printer/emergency-stop", dependencies=[Depends(require_token)])
 def api_printer_emergency_stop() -> dict[str, Any]:
+    with SYRINGE_RUN_LOCK:
+        SYRINGE_RUN["stopped"] = True
     return emergency_stop()
 
 

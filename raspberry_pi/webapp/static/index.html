@@ -267,6 +267,16 @@
             <button id="syringeTestExtrude" class="primary" disabled>Extrude (+E)</button>
             <button id="syringeTestRetract" class="secondary" disabled>Retract (−E)</button>
           </div>
+          <div class="card-title"><div><p class="eyebrow">Continuous manual control</p><h3>Run / Stop</h3></div><span id="syringeRunStatus" class="lock-badge">STOPPED</span></div>
+          <div class="jog-toolbar">
+            <label>Direction<select id="syringeRunDirection"><option value="positive">Extrude (+E)</option><option value="negative">Retract (−E)</option></select></label>
+            <label>Maximum travel per run<select id="syringeRunLimit"><option value="0.5">0.5 mm</option><option value="1" selected>1.0 mm</option><option value="2">2.0 mm</option></select></label>
+          </div>
+          <div class="checklist">
+            <label><input type="checkbox" id="syringeRunClearance"> Direction is verified and the drive has at least the selected free travel plus clearance in that direction.</label>
+            <label><input type="checkbox" id="syringeRunToggle" role="switch" disabled> Run syringe motor — turn OFF to stop</label>
+          </div>
+          <p class="muted">Runs at 1 mm/min until switched off or the selected travel limit is reached. A lost browser heartbeat stops further segments after at most 4 seconds plus the current 0.05 mm segment. Stay at the printer. Switch OFF and wait for the stopped status before changing direction. Never leave running unattended.</p>
           <p class="muted">If anything binds or moves unexpectedly, cut printer power. Software stop may wait for the serial lock. Successful tests restore previous E-steps, speed and acceleration, set absolute E mode and re-enable cold extrusion prevention at 170 °C.</p>
           <pre id="syringeTestLog">No syringe tests sent.</pre>
         </article>
@@ -955,6 +965,6 @@
     </form>
   </dialog>
 
-  <script src="/static/app.js?v=20261204-syringe-test"></script>
+  <script src="/static/app.js?v=20261204-syringe-run"></script>
 </body>
 </html>

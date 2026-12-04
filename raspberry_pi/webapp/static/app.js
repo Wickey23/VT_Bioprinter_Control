@@ -184,6 +184,7 @@ async function saveCommissioning(){
 }
 
 async function lockMotion(){
+  await stopSyringeRun();
   const payload={
     motors_connected:false,
     endstops_verified:false,
@@ -246,6 +247,9 @@ async function jog(axis,sign){
 }
 
 let syringeTestBusy=false;
+let syringeRunWanted=false;
+let syringeRunId=null;
+let syringeRunHeartbeat=null;
 function refreshSyringeTestControls(){
   const water=$("syringeTestMode").value==="water";
   if(!water&&$("syringeTestStep").value==="0.5")$("syringeTestStep").value="0.1";
@@ -255,16 +259,21 @@ function refreshSyringeTestControls(){
   lockBadge($("syringeTestBadge"),ready);
   $("syringeTestExtrude").disabled=!ready;
   $("syringeTestRetract").disabled=!ready;
+  $("syringeRunToggle").disabled=syringeTestBusy?!syringeRunWanted:!(ready&&$("syringeTestDirection").checked&&$("syringeRunClearance").checked);
+  document.querySelectorAll("#syringeTestChecks input,#syringeTestMode,#syringeTestStep,#syringeTestEsteps,#syringeRunDirection,#syringeRunLimit,#syringeRunClearance").forEach(input=>input.disabled=syringeTestBusy);
 }
-async function syringeTest(direction){
-  if(syringeTestBusy)return;
-  const payload={
+function syringeTestPayload(direction){
+  return {
     direction, distance_mm:Number($("syringeTestStep").value),
     steps_per_mm:Number($("syringeTestEsteps").value), mode:$("syringeTestMode").value,
     confirm_clearance:$("syringeTestClear").checked, confirm_mechanics:$("syringeTestMechanics").checked,
     confirm_physical_stop:$("syringeTestStop").checked, confirm_idle:$("syringeTestIdle").checked,
     direction_verified:$("syringeTestDirection").checked
   };
+}
+async function syringeTest(direction){
+  if(syringeTestBusy)return;
+  const payload=syringeTestPayload(direction);
   if(!confirm("Send one "+payload.distance_mm+" mm "+direction+" E-axis move? Keep the physical power cutoff within reach."))return;
   syringeTestBusy=true;
   refreshSyringeTestControls();
@@ -277,6 +286,82 @@ async function syringeTest(direction){
     $("syringeTestDirection").checked=false;
   }finally{
     document.querySelectorAll("#syringeTestChecks input").forEach(input=>input.checked=false);
+    syringeTestBusy=false;
+    await loadCommissioning().catch(()=>{state.commissioning=null;refreshSyringeTestControls()});
+  }
+}
+async function stopSyringeRun(){
+  if(!syringeRunWanted&&!syringeRunId)return;
+  syringeRunWanted=false;
+  clearInterval(syringeRunHeartbeat);
+  syringeRunHeartbeat=null;
+  $("syringeRunToggle").checked=false;
+  $("syringeRunStatus").textContent="STOP REQUESTED";
+  refreshSyringeTestControls();
+  if(syringeRunId){
+    try{
+      await api("/api/printer/syringe-run/stop",{method:"POST",body:JSON.stringify({run_id:syringeRunId})});
+    }catch(e){
+      $("syringeTestLog").textContent="Stop request failed; heartbeat disabled. Cut power if motion continues. "+e.message;
+    }
+  }
+}
+async function startSyringeRun(){
+  if(syringeTestBusy)return;
+  const direction=$("syringeRunDirection").value;
+  const limit=Number($("syringeRunLimit").value);
+  const payload={...syringeTestPayload(direction),distance_mm:0.1,run_limit_mm:limit,confirm_run_clearance:$("syringeRunClearance").checked};
+  if(!confirm("Run "+direction+" E at 1 mm/min for up to "+limit+" mm? Stay at the printer; turn the switch off to stop.")){
+    $("syringeRunToggle").checked=false;
+    return;
+  }
+  syringeTestBusy=true;
+  syringeRunWanted=true;
+  $("syringeRunStatus").textContent="ARMING";
+  $("syringeTestLog").textContent="Checking printer and preparing continuous syringe movement.";
+  refreshSyringeTestControls();
+  try{
+    const armed=await api("/api/printer/syringe-run/arm",{method:"POST"});
+    syringeRunId=armed.run_id;
+    if(!syringeRunWanted||document.hidden){
+      await stopSyringeRun();
+      return;
+    }
+    payload.run_id=syringeRunId;
+    let heartbeatBusy=false;
+    syringeRunHeartbeat=setInterval(async()=>{
+      if(!syringeRunWanted||document.hidden){await stopSyringeRun();return;}
+      if(heartbeatBusy)return;
+      heartbeatBusy=true;
+      try{
+        const beat=await api("/api/printer/syringe-run/heartbeat",{method:"POST",body:JSON.stringify({run_id:payload.run_id})});
+        if(!beat.valid)await stopSyringeRun();
+      }catch(e){await stopSyringeRun();}
+      finally{heartbeatBusy=false;}
+    },800);
+    $("syringeRunStatus").textContent="RUN REQUESTED";
+    const d=await api("/api/printer/syringe-test",{method:"POST",body:JSON.stringify(payload)});
+    $("syringeTestLog").textContent=["Run ended: "+d.stop_reason, "Acknowledged E travel: "+d.commanded_mm+" mm (not a measured displacement).", "Temporary E settings restored.",...(d.response||[])].join("\n");
+    $("syringeRunStatus").textContent="STOPPED";
+  }catch(e){
+    $("syringeTestLog").textContent="ERROR: "+e.message;
+    $("syringeRunStatus").textContent="CHECK PRINTER";
+    // A lost HTTP response is not proof the motor stopped.
+    await stopSyringeRun();
+    $("syringeRunStatus").textContent="CHECK PRINTER";
+  }finally{
+    clearInterval(syringeRunHeartbeat);
+    syringeRunHeartbeat=null;
+    syringeRunWanted=false;
+    if(syringeRunId){
+      const id=syringeRunId;
+      syringeRunId=null;
+      api("/api/printer/syringe-run/stop",{method:"POST",body:JSON.stringify({run_id:id})}).catch(()=>{});
+    }
+    $("syringeRunToggle").checked=false;
+    if($("syringeRunStatus").textContent==="STOP REQUESTED")$("syringeRunStatus").textContent="STOPPED";
+    document.querySelectorAll("#syringeTestChecks input").forEach(input=>input.checked=false);
+    $("syringeRunClearance").checked=false;
     syringeTestBusy=false;
     await loadCommissioning().catch(()=>{state.commissioning=null;refreshSyringeTestControls()});
   }
@@ -2241,6 +2326,7 @@ async function remoteAccess(){
 
 function activatePage(page){
   const current=document.querySelector(".nav-btn.active")?.dataset.page;
+  if(current==="printer"&&page!=="printer")stopSyringeRun();
   if(current==="camera"&&page!=="camera"&&state.liveCamera){
     stopLiveCamera().catch(()=>{});
   }
@@ -2290,13 +2376,16 @@ document.querySelectorAll(".jog-btn").forEach(b=>b.onclick=()=>jog(b.dataset.axi
 $("homeCenter").onclick=()=>homeCenter();
 $("syringeTestExtrude").onclick=()=>syringeTest("positive");
 $("syringeTestRetract").onclick=()=>syringeTest("negative");
-document.querySelectorAll("#syringeTestChecks input,#syringeTestMode,#syringeTestStep,#syringeTestEsteps").forEach(input=>input.addEventListener("input",refreshSyringeTestControls));
+document.querySelectorAll("#syringeTestChecks input,#syringeTestMode,#syringeTestStep,#syringeTestEsteps,#syringeRunDirection,#syringeRunLimit,#syringeRunClearance").forEach(input=>input.addEventListener("input",refreshSyringeTestControls));
+$("syringeRunToggle").onchange=()=>$("syringeRunToggle").checked?startSyringeRun():stopSyringeRun();
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stopSyringeRun();});
 
 $("saveCommissioning").onclick=()=>saveCommissioning().catch(e=>$("commissioningMessage").textContent=e.message);
 $("lockMotion").onclick=()=>lockMotion().catch(e=>$("commissioningMessage").textContent=e.message);
 
 $("emergencyStop").onclick=async()=>{
   if(!confirm("Send Marlin M112 emergency stop now?"))return;
+  stopSyringeRun();
   try{
     const d=await api("/api/printer/emergency-stop",{method:"POST"});
     $("motionLog").textContent=d.message;

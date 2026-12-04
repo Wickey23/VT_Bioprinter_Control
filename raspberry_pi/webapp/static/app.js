@@ -1719,6 +1719,36 @@ async function sliceStlForSyringe(){
   }
 }
 
+async function generateFirstLattice(){
+  $("generateFirstLattice").disabled=true;
+  try{
+    const d=await api("/api/slicer/first-lattice",{method:"POST",body:JSON.stringify({
+      syringe_diameter_mm:Number($("slicerSyringeDiameter").value),
+      e_steps_calibrated:$("slicerEstepsCalibrated").checked,
+      motor_direction_verified:$("slicerMotorDirectionVerified").checked
+    })});
+    state.slicedGcode=d.gcode;
+    state.slicedFilename=d.filename;
+    state.slicerMeshTriangles=[];
+    $("slicerLayerPreview").max="2";
+    $("slicerLayerPreview").value="0";
+    renderPlan(d.plan);
+    drawSlicerPreview(d.plan);
+    drawSlicerPreview3d(d.plan);
+    const s=d.summary;
+    $("slicerSummary").innerHTML=[
+      ["Output",d.filename],["Footprint","25.8 × 25.8 mm"],["Layers","3"],
+      ["Strands","15 total"],["Nominal pore","4.2 mm"],["Print feed","60 mm/min"],
+      ["Plunger travel",s.estimated_plunger_travel_mm.toFixed(3)+" mm"],
+      ["Volume",s.estimated_volume_ml.toFixed(3)+" mL"]
+    ].map(x=>"<div><span>"+esc(x[0])+"</span><strong>"+esc(x[1])+"</strong></div>").join("");
+    renderSlicerPreflight(d.preflight,d.advisories);
+    $("downloadSlicedGcode").disabled=false;
+    $("slicerMessage").textContent="Lattice generated. Inspect preview and complete physical checks before running.";
+    updatePrintStartReadiness();
+  }catch(e){$("slicerMessage").textContent="Lattice generation failed: "+e.message;}
+  finally{$("generateFirstLattice").disabled=false;}
+}
 function downloadSlicedGcode(){
   if(!state.slicedGcode||!state.slicedFilename)return;
   const blob=new Blob([state.slicedGcode],{type:"text/plain;charset=utf-8"});
@@ -1892,20 +1922,30 @@ async function startPhysicalPrint(){
     return;
   }
 
-  if(!confirm("Run the automatic pre-print calibration sequence, then start the print only if every physical preflight check passes?"))return;
+  const calibratedSteps=Number($("printCalibratedEsteps").value);
+  if(!Number.isInteger(calibratedSteps)||calibratedSteps<1000||calibratedSteps>12000||!$("printExtrusionVerified").checked||!$("printZPlungerClear").checked){
+    $("printRunnerMessage").textContent="Verify measured E-steps, direction, nozzle Z and plunger travel first.";
+    return;
+  }
+  if(!confirm("Run automatic calibration and print using verified E direction and measured E-steps? Stay at the printer."))return;
   $("printRunnerMessage").textContent="Running pre-print calibration: printer/endstops → D405 → saved transform → nozzle reference → clean-surface baseline…";
   $("preprintCalibrationDetails").innerHTML="";
   try{
-    await startPrintCameraView();
     const p=await api("/api/print/start",{
       method:"POST",
       body:JSON.stringify({
         confirm_physical_stop_available:true,
         confirm_x_endstop_clearance:true,
         confirm_surface_clean:true,
-        run_preprint_calibration:true
+        run_preprint_calibration:true,
+        reverse_e:$("printReverseE").checked,
+        calibrated_e_steps:calibratedSteps,
+        confirm_extrusion_calibration:$("printExtrusionVerified").checked,
+        confirm_hotend_heater_isolated:$("printHeaterIsolated").checked,
+        confirm_z_and_plunger_clearance:$("printZPlungerClear").checked
       })
     });
+    startPrintCameraView().catch(()=>{});
     if(p.preprint_calibration?.steps){
       $("preprintCalibrationDetails").innerHTML=p.preprint_calibration.steps.map(step=>
         "<div><span>"+esc(step.name)+"</span><strong>"+(step.ok?"PASS":"BLOCK")+"</strong><small>"+esc(step.detail||"")+"</small></div>"
@@ -2468,6 +2508,9 @@ $("monitorCanvas").onclick=e=>monitorCanvasClick(e);
 $("loadGcode").onclick=()=>loadGcodeFile();
 $("clearGcode").onclick=()=>clearGcode().catch(e=>$("planMessage").textContent=e.message);
 $("sliceStl").onclick=()=>sliceStlForSyringe();
+$("generateFirstLattice").onclick=()=>generateFirstLattice();
+$("printReverseE").onchange=()=>{$("printExtrusionVerified").checked=false;};
+$("reverseSyringeMotor").addEventListener("change",()=>{$("printReverseE").checked=$("reverseSyringeMotor").checked;$("printExtrusionVerified").checked=false;});
 $("preview3dMode").onclick=()=>setPreviewMode("3d");
 $("preview2dMode").onclick=()=>setPreviewMode("2d");
 $("previewFit").onclick=()=>fit3dView();

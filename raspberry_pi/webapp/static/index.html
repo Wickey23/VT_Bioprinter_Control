@@ -626,7 +626,8 @@
             <label><input id="slicerEstepsCalibrated" type="checkbox"> Syringe E-steps have been experimentally calibrated</label>
           </div>
 
-          <p id="slicerMessage" class="muted">Choose an STL. Planning and G-code generation do not execute the printer.</p>
+          <div class="locked-controls"><button id="generateFirstLattice" class="primary">Generate first 14G lattice</button><span class="muted">Three alternating layers; 5 single strands each; 6 mm pitch. No STL needed.</span></div>
+          <p id="slicerMessage" class="muted">Choose an STL or generate the lattice. Planning does not execute the printer.</p>
 
           <div class="grid two">
             <div>
@@ -692,6 +693,11 @@
             <label><input id="confirmPhysicalStop" type="checkbox"> Physical power cutoff is immediately reachable</label>
             <label><input id="confirmXClearance" type="checkbox"> Enderstruder and relocated X-endstop clearance are physically verified for homing</label>
             <label><input id="confirmSurfaceClean" type="checkbox"> Print surface is clean and ready for a fresh D405 baseline</label>
+            <label>Measured calibrated E-steps/mm<input id="printCalibratedEsteps" type="number" min="1000" max="12000" step="1" placeholder="Measured value"></label>
+            <label><input id="printReverseE" type="checkbox" checked> Reverse firmware E direction (same mapping as verified test)</label>
+            <label><input id="printExtrusionVerified" type="checkbox"> Selected motor direction and measured E-steps physically verified; material flow checked</label>
+            <label><input id="printHeaterIsolated" type="checkbox"> Original hotend heater electrically disconnected, removed sensor, secured wiring (required for T:-15)</label>
+            <label><input id="printZPlungerClear" type="checkbox"> Verified nozzle/bed Z origin, full homing clearance, usable bed region and sufficient plunger stroke</label>
           </div>
           <div class="locked-controls">
             <button id="startDryRun" class="secondary" disabled>Motion-Only Dry Run</button>
@@ -986,6 +992,6 @@
     </form>
   </dialog>
 
-  <script src="/static/app.js?v=20261204-reverse-speed"></script>
+  <script src="/static/app.js?v=20261204-first-lattice"></script>
 </body>
 </html>

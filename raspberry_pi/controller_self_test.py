@@ -411,8 +411,22 @@ def test_cold_syringe_temperature_gate() -> None:
             raise AssertionError(f"Unsafe temperature gate accepted {report!r}")
 
 
+def test_first_lattice_direction() -> None:
+    from webapp.first_lattice import map_e_direction
+    g = "G90\nG28\nM83\nG1 X65 Y110 E0.25 F60\n"
+    assert "E-0.2500000" in map_e_direction(g, True)
+    assert "E0.25" in map_e_direction(g, False)
+    try:
+        map_e_direction("G90\nG1 X65 E1\n", True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Absolute E should be rejected")
+
+
 def main() -> int:
     tests = [
+        ("first lattice direction", test_first_lattice_direction),
         ("cold syringe temperature gate", test_cold_syringe_temperature_gate),
         ("relocated X workspace", test_relocated_x_workspace),
         ("rigid transform", test_rigid_transform),

@@ -53,6 +53,7 @@ from webapp.quality import analyze_final_surface_quality
 from webapp.failure_detection import evaluate_layer, save_observation, save_training_frames
 from webapp.print_runner import PrintRunner
 from webapp.cold_syringe import validate_cold_test_temperatures
+from webapp.first_lattice import build_first_lattice, map_e_direction
 from webapp.realsense import (
     capture_color_jpeg,
     capture_depth_jpeg,
@@ -228,11 +229,22 @@ class QualityAnalysisRequest(BaseModel):
     height_tolerance_mm: float = Field(default=0.50, gt=0, le=20)
 
 
+class FirstLatticeRequest(BaseModel):
+    syringe_diameter_mm: float = Field(default=14.5, ge=1, le=50)
+    e_steps_calibrated: bool = False
+    motor_direction_verified: bool = False
+
+
 class PrintStartRequest(BaseModel):
     confirm_physical_stop_available: bool = False
     confirm_x_endstop_clearance: bool = False
     confirm_surface_clean: bool = False
     run_preprint_calibration: bool = True
+    reverse_e: bool = False
+    calibrated_e_steps: int | None = Field(default=None, ge=1000, le=12000)
+    confirm_extrusion_calibration: bool = False
+    confirm_hotend_heater_isolated: bool = False
+    confirm_z_and_plunger_clearance: bool = False
 
 
 class DryRunStartRequest(BaseModel):
@@ -1979,8 +1991,15 @@ def _api_print_start(payload: PrintStartRequest) -> dict[str, Any]:
             detail += ": " + ", ".join(blocking)
         raise HTTPException(status_code=409, detail=detail + ".")
 
+    if not payload.confirm_extrusion_calibration or payload.calibrated_e_steps is None:
+        raise HTTPException(status_code=409, detail="Enter measured calibrated E-steps and verify the selected motor direction.")
+    if not payload.confirm_z_and_plunger_clearance:
+        raise HTTPException(status_code=409, detail="Verify nozzle Z, full homing clearance, usable bed region and sufficient plunger stroke.")
+    if slicer.get("temperature_mode") != "ambient":
+        raise HTTPException(status_code=409, detail="Physical syringe commissioning currently requires ambient mode.")
     monitor_callback = _print_monitor_callback if load_profile() and load_profile().get("surface_baseline") else None
     try:
+        gcode = map_e_direction(gcode, payload.reverse_e)
         state = PRINT_RUNNER.start(
             filename=str(plan.get("filename") or "print.gcode"),
             gcode=gcode,
@@ -1989,6 +2008,7 @@ def _api_print_start(payload: PrintStartRequest) -> dict[str, Any]:
             serial_lock=SERIAL_LOCK,
             monitor_callback=monitor_callback,
             planned_duration_seconds=plan.get("estimated_time_seconds"),
+            syringe_setup={"steps": payload.calibrated_e_steps, "heater_isolated": payload.confirm_hotend_heater_isolated},
         )
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -2047,6 +2067,14 @@ def api_plan_load(payload: PlanLoadRequest) -> dict[str, Any]:
 def api_plan_clear() -> dict[str, Any]:
     clear_plan()
     return {"ok": True}
+
+
+@app.post("/api/slicer/first-lattice", dependencies=[Depends(require_token)])
+def api_first_lattice(payload: FirstLatticeRequest) -> dict[str, Any]:
+    try:
+        return build_first_lattice(**payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/slicer/stl", dependencies=[Depends(require_token)])

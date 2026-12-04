@@ -1,0 +1,56 @@
+"""First 14G single-strand scaffold and relative E direction conversion."""
+import math
+import re
+from webapp.bioprint import build_preflight, e_per_path_mm, syringe_area_mm2
+from webapp.machine_geometry import WORKSPACE_CENTER_X_MM, WORKSPACE_CENTER_Y_MM, validate_print_workspace
+from webapp.print_plan import parse_gcode, save_plan
+
+def map_e_direction(gcode, reverse):
+    relative = False
+    result = []
+    for raw in gcode.splitlines():
+        code, sep, comment = raw.partition(";")
+        tokens = code.split()
+        if tokens:
+            cmd = tokens[0].upper()
+            if cmd in {"G90", "G91", "M82"}:
+                relative = False
+            elif cmd == "M83":
+                relative = True
+            elif cmd in {"G0", "G00", "G1", "G01"}:
+                for i, tok in enumerate(tokens[1:], 1):
+                    if tok.upper().startswith("E"):
+                        if not relative or not re.fullmatch(r"E[+-]?(?:\d+(?:\.\d*)?|\.\d+)", tok, re.I):
+                            raise ValueError("Physical syringe printing requires valid relative E commands (M83).")
+                        if reverse:
+                            tokens[i] = f"E{-float(tok[1:]):.7f}"
+                code = " ".join(tokens)
+        result.append(code + sep + comment)
+    return "\n".join(result) + "\n"
+
+def build_first_lattice(syringe_diameter_mm=14.5, e_steps_calibrated=False, motor_direction_verified=False):
+    cx, cy = WORKSPACE_CENTER_X_MM, WORKSPACE_CENTER_Y_MM
+    x0,x1,y0,y1 = cx-12,cx+12,cy-12,cy+12
+    ratio=e_per_path_mm(bead_width_mm=1.8,layer_height_mm=0.8,syringe_inner_diameter_mm=syringe_diameter_mm)
+    lines=["; Logical positive E - controller maps motor direction","G90","M104 S0","M140 S0","G28","M400","G0 Z10 F300","M83","M302 S0"]
+    total=0.0
+    for layer in range(3):
+        z=.8*(layer+1)
+        lines.append(f";LAYER:{layer}")
+        for i in range(5):
+            a,b=((x0,y0+6*i),(x1,y0+6*i)) if layer%2==0 else ((x0+6*i,y0),(x0+6*i,y1))
+            if i%2:
+                a,b=b,a
+            e=math.dist(a,b)*ratio
+            total+=e
+            lines.extend([f"G0 Z{z+1:.4f} F120",f"G0 X{a[0]:.4f} Y{a[1]:.4f} F600",f"G0 Z{z:.4f} F120",f"G1 X{b[0]:.4f} Y{b[1]:.4f} E{e:.7f} F60","M400"])
+    lines.extend(["G0 Z10 F120",f"G0 X{cx:g} Y{cy:g} F600","M400","M114"])
+    gcode="\n".join(lines)+"\n"
+    validate_print_workspace(gcode)
+    plan=parse_gcode(gcode,"first_lattice_14G.gcode")
+    volume=total*syringe_area_mm2(syringe_diameter_mm)/1000
+    preflight=build_preflight(model_size_mm=[25.8,25.8,2.4],bounds_mm=plan["bounds_mm"],estimated_volume_ml=volume,syringe_capacity_ml=10,unsupported_ratio=0.0,support_strategy="self_supporting",e_steps_calibrated=e_steps_calibrated,motor_direction_verified=motor_direction_verified)
+    advisories=[{"level":"warning","code":"lattice_bridging","message":"Intentional crossing strands bridge nominal 4.2 mm pores. Bridging is experimentally unvalidated; inspect every layer and stop on collapse."}]
+    plan["slicer"]={"engine":"VT lattice generator","model_size_mm":[25.8,25.8,2.4],"generated_layers":3,"contour_segments":15,"infill_segments":0,"e_per_xy_mm":ratio,"estimated_plunger_travel_mm":total,"estimated_volume_ml":volume,"temperature_mode":"ambient","crosslink_mode":"post_print","support_strategy":"self_supporting","material_profile":{"alginate_percent_wv":3.0},"process_advisories":advisories,"preflight":preflight,"needle_inner_diameter_mm":1.6,"syringe_diameter_mm":syringe_diameter_mm,"layer_height_mm":0.8,"bead_width_mm":1.8}
+    save_plan(plan)
+    return {"filename":plan["filename"],"gcode":gcode,"plan":plan,"summary":plan["slicer"],"preflight":preflight,"advisories":advisories}

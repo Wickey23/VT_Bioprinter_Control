@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import re
 import threading
 import time
 from typing import Any, Callable
@@ -8,6 +9,7 @@ from typing import Any, Callable
 import serial
 
 from webapp.machine_geometry import validate_print_workspace
+from webapp.cold_syringe import validate_cold_test_temperatures
 
 
 ALLOWED_PRINT_COMMANDS = {
@@ -117,6 +119,7 @@ class PrintRunner:
         serial_lock: threading.Lock,
         monitor_callback: Callable[[int], dict[str, Any]] | None = None,
         planned_duration_seconds: float | None = None,
+        syringe_setup: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         validate_print_workspace(gcode)
         commands = self._count_commands(gcode)
@@ -163,6 +166,7 @@ class PrintRunner:
                 "baud": baud,
                 "serial_lock": serial_lock,
                 "monitor_callback": monitor_callback,
+                "syringe_setup": syringe_setup,
             },
             name="vt-bioprinter-print-runner",
             daemon=True,
@@ -262,10 +266,10 @@ class PrintRunner:
                 continue
             lines.append(line)
             lower = line.lower()
-            if lower == "ok":
-                return lines
-            if lower.startswith("error:") or lower.startswith("!!"):
+            if lower.startswith(("error:", "!!")) or any(word in lower for word in ("prevented", "halted", "killed", "resend")) or ("unknown command" in lower and not (command == "G28" and "m420 s1" in lower)):
                 raise RuntimeError(f"Marlin rejected {command}: {line}")
+            if lower == "ok" or lower.startswith("ok "):
+                return lines
         raise TimeoutError(f"Timed out waiting for Marlin response to {command}.")
 
     def _update_monitor(self, result: dict[str, Any], layer: int) -> None:
@@ -308,8 +312,11 @@ class PrintRunner:
         baud: int,
         serial_lock: threading.Lock,
         monitor_callback: Callable[[int], dict[str, Any]] | None,
+        syringe_setup: dict[str, Any] | None = None,
     ) -> None:
         current_layer: int | None = None
+        old_e = None
+        settings_touched = False
         try:
             with serial_lock:
                 with serial.Serial(device, baud, timeout=0.25, exclusive=True) as port:
@@ -322,6 +329,32 @@ class PrintRunner:
                     time.sleep(0.35)
                     port.reset_input_buffer()
 
+                    if syringe_setup is not None:
+                        def send_setup(cmd):
+                            return self._send_and_wait(port, cmd, self._timeout_for(cmd))
+                        if not any("FIRMWARE_NAME:Marlin" in line and "Ender-3 V2" in line for line in send_setup("M115")):
+                            raise RuntimeError("Expected printer identity not confirmed.")
+                        if not any("not sd printing" in line.lower() for line in send_setup("M27")):
+                            raise RuntimeError("SD printing idle state not confirmed.")
+                        send_setup("M400")
+                        validate_cold_test_temperatures(" ".join(send_setup("M105")), bool(syringe_setup["heater_isolated"]))
+                        def read_e(lines, code):
+                            for line in lines:
+                                m = re.search(rf"\b{code}\s+.*?\bE(-?\d+(?:\.\d+)?)", line)
+                                if m and 0 < float(m[1]) <= 100000:
+                                    return float(m[1])
+                            raise RuntimeError(f"Could not read {code} E setting.")
+                        original = send_setup("M503")
+                        old_e = {code: read_e(original, code) for code in ("M92", "M203", "M201")}
+                        if self._cancel.is_set():
+                            raise RuntimeError("Cancelled before print setup.")
+                        settings_touched = True
+                        send_setup(f"M92 E{int(syringe_setup['steps'])}")
+                        send_setup("M203 E0.2")
+                        send_setup("M201 E1")
+                        measured = send_setup("M503")
+                        if abs(read_e(measured, "M92") - int(syringe_setup["steps"])) > 0.1 or read_e(measured, "M203") > 0.21 or read_e(measured, "M201") > 1.01:
+                            raise RuntimeError("Calibrated E settings could not be verified.")
                     with self._lock:
                         self._state["state"] = "PRINTING"
 
@@ -369,6 +402,15 @@ class PrintRunner:
                                 self._state["completed_commands"] / total * 100.0, 2
                             )
 
+                    if settings_touched and self._state.get("state") != "EMERGENCY_STOP":
+                        self._send_and_wait(port, "M400", 90.0)
+                        for command in ["M302 S170 P0", *(f"{code} E{value:g}" for code, value in old_e.items()), "M82"]:
+                            self._send_and_wait(port, command, 20.0)
+                        restored = self._send_and_wait(port, "M503", 20.0)
+                        for code, value in old_e.items():
+                            if abs(read_e(restored, code) - value) > 0.01:
+                                raise RuntimeError(f"Failed to verify restoration of {code}.")
+                        settings_touched = False
                     if self._cancel.is_set():
                         # Do not silently issue M112 here. Stop means stop sending
                         # new commands; use the dedicated emergency-stop control
@@ -386,7 +428,7 @@ class PrintRunner:
             with self._lock:
                 if self._state.get("state") != "EMERGENCY_STOP":
                     self._state["state"] = "ERROR"
-                    self._state["error"] = str(exc)
+                    self._state["error"] = str(exc) + (" Temporary E configuration may remain; cut power, disconnect USB, restart and verify M503 before further motion." if settings_touched else "")
         finally:
             with self._lock:
                 self._port = None

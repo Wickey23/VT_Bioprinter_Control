@@ -424,8 +424,25 @@ def test_first_lattice_direction() -> None:
         raise AssertionError("Absolute E should be rejected")
 
 
+def test_live_syringe_speed() -> None:
+    from webapp.syringe_speed import run_speed, next_run_segment_mm
+    assert run_speed(5, "unloaded") == 5
+    assert run_speed(5, "water") == 1
+    assert next_run_segment_mm(2, 1) == 0.05
+    assert next_run_segment_mm(2, 5) == 0.2
+    assert next_run_segment_mm(0.03, 5) == 0.03
+    for feed in (1, 2, 3, 5):
+        remaining = 2.0
+        while remaining > 0.00001:
+            step = next_run_segment_mm(remaining, feed)
+            assert 0 < step <= 0.2 and step <= remaining + 0.00001
+            assert step / feed * 60 <= 3.001
+            remaining = round(remaining - step, 4)
+
+
 def main() -> int:
     tests = [
+        ("live syringe speed", test_live_syringe_speed),
         ("first lattice direction", test_first_lattice_direction),
         ("cold syringe temperature gate", test_cold_syringe_temperature_gate),
         ("relocated X workspace", test_relocated_x_workspace),

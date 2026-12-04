@@ -53,6 +53,7 @@ from webapp.quality import analyze_final_surface_quality
 from webapp.failure_detection import evaluate_layer, save_observation, save_training_frames
 from webapp.print_runner import PrintRunner
 from webapp.cold_syringe import validate_cold_test_temperatures
+from webapp.syringe_speed import run_speed, next_run_segment_mm
 from webapp.first_lattice import build_first_lattice, map_e_direction
 from webapp.realsense import (
     capture_color_jpeg,
@@ -84,8 +85,9 @@ PRINT_RUNNER = PrintRunner()
 MANUAL_MOTION_GATE = threading.Lock()
 SYRINGE_RUN_LOCK = threading.Lock()
 SYRINGE_RUN_LEASE_S = 4.0
-SYRINGE_RUN_CHUNK_MM = 0.05
-SYRINGE_RUN = {"id": None, "expires": 0.0, "active": False, "stopped": True}
+SYRINGE_RUN = {"id": None, "expires": 0.0, "active": False, "stopped": True,
+               "mode": None, "requested_feed": 1, "active_feed": None,
+               "completed_mm": 0.0, "phase": "STOPPED"}
 
 # Conservative Ender-3 V2 motion envelope. Large jogs are only enabled after
 # this controller has completed a successful home sequence in the current
@@ -160,6 +162,7 @@ class SyringeTestRequest(BaseModel):
 
 class SyringeRunLeaseRequest(BaseModel):
     run_id: str = Field(pattern="^[0-9a-f]{32}$")
+    feed_mm_min: int | None = Field(default=None, ge=1, le=5)
 
 
 class CalibrationCorner(BaseModel):
@@ -1161,7 +1164,8 @@ def api_syringe_run_arm() -> dict[str, Any]:
             raise HTTPException(status_code=409, detail="Another syringe run is active or armed.")
         run_id = secrets.token_hex(16)
         SYRINGE_RUN.update(id=run_id, expires=time.monotonic()+SYRINGE_RUN_LEASE_S,
-                           active=False, stopped=False)
+                           active=False, stopped=False, mode=None, requested_feed=1,
+                           active_feed=None, completed_mm=0.0, phase="ARMED")
     return {"run_id": run_id, "lease_seconds": SYRINGE_RUN_LEASE_S}
 
 
@@ -1170,8 +1174,16 @@ def api_syringe_run_heartbeat(payload: SyringeRunLeaseRequest) -> dict[str, Any]
     with SYRINGE_RUN_LOCK:
         valid = _syringe_lease_valid(payload.run_id)
         if valid:
+            if payload.feed_mm_min is not None and payload.feed_mm_min not in (1, 2, 3, 5):
+                raise HTTPException(status_code=400, detail="Invalid plunger speed.")
             SYRINGE_RUN["expires"] = time.monotonic()+SYRINGE_RUN_LEASE_S
-        return {"valid": valid}
+            if SYRINGE_RUN["active"] and payload.feed_mm_min is not None:
+                SYRINGE_RUN["requested_feed"] = run_speed(payload.feed_mm_min, SYRINGE_RUN["mode"])
+        return {"valid": valid,
+                "phase": SYRINGE_RUN["phase"] if valid else "STOPPING",
+                "requested_feed_mm_min": SYRINGE_RUN["requested_feed"] if valid else None,
+                "active_feed_mm_min": SYRINGE_RUN["active_feed"] if valid else None,
+                "completed_mm": SYRINGE_RUN["completed_mm"] if valid else None}
 
 
 @app.post("/api/printer/syringe-run/stop", dependencies=[Depends(require_token)])
@@ -1202,13 +1214,15 @@ def syringe_run_session(payload: SyringeTestRequest):
     with SYRINGE_RUN_LOCK:
         if not _syringe_lease_valid(payload.run_id) or SYRINGE_RUN["active"]:
             raise HTTPException(status_code=409, detail="Run is stopped, expired, or already active.")
-        SYRINGE_RUN["active"] = True
+        SYRINGE_RUN.update(active=True, mode=payload.mode,
+                           requested_feed=run_speed(payload.feed_mm_min, payload.mode),
+                           active_feed=None, completed_mm=0.0, phase="CHECKING PRINTER")
     try:
         yield
     finally:
         with SYRINGE_RUN_LOCK:
             if SYRINGE_RUN["id"] == payload.run_id:
-                SYRINGE_RUN.update(active=False, stopped=True, expires=0.0)
+                SYRINGE_RUN.update(active=False, stopped=True, expires=0.0, phase="STOPPED", active_feed=None)
 
 
 @app.post("/api/printer/syringe-test", dependencies=[Depends(require_token)])
@@ -1286,18 +1300,28 @@ def _perform_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
                 send("M83")
                 sign = (1 if payload.direction == "positive" else -1) * (-1 if payload.reverse_e else 1)
                 if payload.run_id:
-                    # Exactly one small segment may be in the planner at a time.
-                    # Never enqueue the next segment after a stop or lost lease.
-                    total = int(round(payload.run_limit_mm / SYRINGE_RUN_CHUNK_MM))
+                    # One bounded segment at a time; apply live speed at each boundary.
                     stop_reason = "travel_limit"
-                    for _ in range(total):
+                    while abs(distance) + 1e-6 < payload.run_limit_mm:
                         if not _syringe_run_continue(payload.run_id):
                             stop_reason = "stopped_or_lease_expired"
                             break
-                        chunk = sign * SYRINGE_RUN_CHUNK_MM
-                        send(f"G1 E{chunk:.3f} F{payload.feed_mm_min}")
+                        with SYRINGE_RUN_LOCK:
+                            if not _syringe_lease_valid(payload.run_id):
+                                stop_reason = "stopped_or_lease_expired"
+                                break
+                            feed = run_speed(SYRINGE_RUN["requested_feed"], payload.mode)
+                            SYRINGE_RUN.update(active_feed=feed, phase="MOVING")
+                        chunk = sign * next_run_segment_mm(payload.run_limit_mm - abs(distance), feed)
+                        if not chunk:
+                            break
+                        send(f"G1 E{chunk:.4f} F{feed}")
                         send("M400", 10)
-                        distance += chunk
+                        distance = round(distance + chunk, 4)
+                        with SYRINGE_RUN_LOCK:
+                            SYRINGE_RUN["completed_mm"] = abs(distance)
+                    with SYRINGE_RUN_LOCK:
+                        SYRINGE_RUN.update(phase="RESTORING SETTINGS", active_feed=None)
                 else:
                     distance = sign * payload.distance_mm
                     send(f"G1 E{distance:.3f} F{payload.feed_mm_min}")

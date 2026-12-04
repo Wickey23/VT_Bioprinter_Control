@@ -280,7 +280,8 @@
             <label><input type="checkbox" id="syringeRunClearance"> Direction is verified and the drive has at least the selected free travel plus clearance in that direction.</label>
             <label><input type="checkbox" id="syringeRunToggle" role="switch" disabled> Run syringe motor — turn OFF to stop</label>
           </div>
-          <p class="muted">Runs at selected plunger speed until switched off or the selected travel limit is reached. A lost browser heartbeat stops further segments after at most 4 seconds plus the current 0.05 mm segment. Stay at the printer. Switch OFF and wait for the stopped status before changing direction. Never leave running unattended.</p>
+          <p class="muted">Adjust Plunger speed above during an unloaded continuous run. Changes apply to the next bounded segment (up to 0.2 mm, nominally up to 3 seconds). Water calibration remains at 1 mm/min. A missing browser heartbeat stops further segments after the 4-second lease expires. Switch OFF and wait for STOPPED before changing direction. Stay at the printer.</p>
+          <p id="syringeRunLive" class="muted">No active run.</p>
           <p class="muted">If anything binds or moves unexpectedly, cut printer power. Software stop may wait for the serial lock. Successful tests restore previous E-steps, speed and acceleration, set absolute E mode and re-enable cold extrusion prevention at 170 °C.</p>
           <pre id="syringeTestLog">No syringe tests sent.</pre>
         </article>
@@ -992,6 +993,6 @@
     </form>
   </dialog>
 
-  <script src="/static/app.js?v=20261204-first-lattice"></script>
+  <script src="/static/app.js?v=20261204-live-speed"></script>
 </body>
 </html>

@@ -388,6 +388,28 @@ class PrintRunner:
                         if self._cancel.is_set():
                             break
 
+                        if stripped in {";PURGE_START", ";PURGE_END"}:
+                            if syringe_setup is not None:
+                                if stripped == ";PURGE_START":
+                                    with self._lock:
+                                        self._state["current_trial"] = "purge"
+                                    if archive:
+                                        archive.event("purge_started")
+                                    if syringe_setup.get("fast_purge_verified"):
+                                        send_setup("M203 E0.34")
+                                        cap = read_e(send_setup("M503"), "M203")
+                                        if not 0.333 <= cap <= 0.35:
+                                            raise RuntimeError("Fast purge E speed limit could not be verified.")
+                                else:
+                                    if syringe_setup.get("fast_purge_verified"):
+                                        send_setup("M203 E0.2")
+                                        cap = read_e(send_setup("M503"), "M203")
+                                        if not 0.19 <= cap <= 0.21:
+                                            raise RuntimeError("Normal deposition E limit could not be restored.")
+                                    if archive:
+                                        archive.event("purge_completed")
+                            continue
+
                         if stripped == ";PRIME_START" or stripped.startswith(";TRIAL:"):
                             trial = "prime" if stripped == ";PRIME_START" else stripped.split(":", 1)[1].split()[0]
                             with self._lock:

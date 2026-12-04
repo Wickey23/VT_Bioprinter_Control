@@ -242,6 +242,7 @@ class FirstLatticeRequest(BaseModel):
 
 class LineTestRequest(FirstLatticeRequest):
     nozzle_gap_mm: float = Field(default=0.8, ge=0.4, le=1.2)
+    purge_feed_mm_min: int = Field(default=2, ge=2, le=20)
 
 
 class PrintStartRequest(BaseModel):
@@ -251,6 +252,7 @@ class PrintStartRequest(BaseModel):
     run_preprint_calibration: bool = True
     confirm_supervised_no_camera: bool = False
     confirm_line_test_flow: bool = False
+    confirm_fast_purge_verified: bool = False
     record_timelapse: bool = False
     timelapse_interval_seconds: int = Field(default=2, ge=1, le=30)
     material_batch: str = Field(default="", max_length=120)
@@ -2037,6 +2039,10 @@ def _api_print_start(payload: PrintStartRequest) -> dict[str, Any]:
     if slicer.get("engine") == "VT line test generator" and not payload.confirm_line_test_flow:
         raise HTTPException(status_code=409, detail="Verify the actual nozzle gap, prime the material and confirm free flow at the maximum listed plunger rate before starting the line test.")
 
+    fast_purge = (slicer.get("engine") == "VT line test generator"
+                  and slicer.get("stationary_purge", {}).get("plunger_feed_mm_min") == 20)
+    if fast_purge and not payload.confirm_fast_purge_verified:
+        raise HTTPException(status_code=409, detail="20 mm/min loaded purge requires prior validation with the same syringe, needle and material at an open outlet, including safe pressure/force and sufficient stroke.")
     if not preflight.get("ready_for_physical_print"):
         blocking = [
             check.get("name", "check")
@@ -2091,7 +2097,8 @@ def _api_print_start(payload: PrintStartRequest) -> dict[str, Any]:
             serial_lock=SERIAL_LOCK,
             monitor_callback=monitor_callback,
             planned_duration_seconds=plan.get("estimated_time_seconds"),
-            syringe_setup={"steps": payload.calibrated_e_steps, "heater_isolated": payload.confirm_hotend_heater_isolated},
+            syringe_setup={"steps": payload.calibrated_e_steps, "heater_isolated": payload.confirm_hotend_heater_isolated,
+                           "fast_purge_verified": fast_purge and payload.confirm_fast_purge_verified},
             archive=archive,
         )
     except (RuntimeError, ValueError) as exc:

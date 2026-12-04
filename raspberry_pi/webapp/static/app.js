@@ -1766,11 +1766,13 @@ async function generateLineTest(){
   const button=$("generateLineTest");
   button.disabled=true;
   $("confirmLineTestFlow").checked=false;
+  $("confirmFastPurge").checked=false;
   $("printZPlungerClear").checked=false;
   try{
     const d=await api("/api/slicer/line-test",{method:"POST",body:JSON.stringify({
       syringe_diameter_mm:Number($("slicerSyringeDiameter").value),
       nozzle_gap_mm:Number($("lineTestGap").value),
+      purge_feed_mm_min:Number($("purgeFeed").value),
       e_steps_calibrated:$("slicerEstepsCalibrated").checked,
       motor_direction_verified:$("slicerMotorDirectionVerified").checked
     })});
@@ -1787,6 +1789,10 @@ async function generateLineTest(){
     if(d.summary.priming_line){
       const prime=d.summary.priming_line;
       rows.unshift(["Prime · Y"+prime.y_mm,prime.length_mm+" mm · "+prime.print_feed_mm_min+" mm/min · "+Math.round(prime.extrusion_multiplier*100)+"% · pause for inspection"]);
+    }
+    if(d.summary.stationary_purge){
+      const purge=d.summary.stationary_purge;
+      rows.unshift(["Initial purge",purge.plunger_travel_mm+" mm plunger · "+purge.plunger_feed_mm_min+" mm/min · "+purge.volume_ml.toFixed(3)+" mL"]);
     }
     rows.push(["Total material",d.summary.estimated_volume_ml.toFixed(3)+" mL"]);
     rows.push(["Plunger travel",d.summary.estimated_plunger_travel_mm.toFixed(3)+" mm"]);
@@ -2033,6 +2039,10 @@ async function startPhysicalPrint(){
   }
   const manual=$("printManualSupervision").checked;
   const lineTest=state.planSummary?.slicer?.engine==="VT line test generator" && state.planSummary?.filename==="line_test_14G.gcode";
+  if(lineTest&&state.planSummary?.slicer?.stationary_purge?.plunger_feed_mm_min===20&&!$("confirmFastPurge").checked){
+    $("printRunnerMessage").textContent="20 mm/min loaded purge needs prior pressure/force and free-flow validation with this material and needle. Select 2 mm/min if not validated.";
+    return;
+  }
   if(lineTest&&!$("confirmLineTestFlow").checked){
     $("printRunnerMessage").textContent="Verify the actual gap and material flow at the highest listed plunger rate.";
     return;
@@ -2054,6 +2064,7 @@ async function startPhysicalPrint(){
         run_preprint_calibration:!manual,
         confirm_supervised_no_camera:manual,
         confirm_line_test_flow:$("confirmLineTestFlow").checked,
+        confirm_fast_purge_verified:$("confirmFastPurge").checked,
         record_timelapse:$("recordPrintTimelapse").checked,
         timelapse_interval_seconds:Number($("printTimelapseInterval").value),
         material_batch:$("printMaterialBatch").value,

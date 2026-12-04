@@ -628,8 +628,8 @@
           </div>
 
           <div class="locked-controls"><button id="generateFirstLattice" class="primary">Generate first 14G lattice</button><span class="muted">Three alternating layers; 5 single strands each; 6 mm pitch. No STL needed.</span></div>
-          <div class="locked-controls"><label>Line test nozzle gap (mm above verified bed Z0)<input id="lineTestGap" type="number" min="0.4" max="1.2" step="0.1" value="0.8"></label><button id="generateLineTest" class="primary" type="button">Generate prime + 6-line calibration test</button></div>
-          <p class="muted">A 30 mm sacrificial priming line (60 mm/min, 150% extrusion) runs first, then the nozzle lifts and the printer pauses for inspection. Resume to print six measured 20 mm strands at 60 and 120 mm/min, 100%, 150%, and 200% extrusion. Same gap throughout. Verify open-outlet flow and supervise each strand.</p>
+          <div class="locked-controls"><label>Line test nozzle gap (mm above verified bed Z0)<input id="lineTestGap" type="number" min="0.4" max="1.2" step="0.1" value="0.8"></label><label>Initial 1 mm plunger purge speed<select id="purgeFeed"><option value="2">2 mm/min (commissioning)</option><option value="20">20 mm/min (validated loaded setup only)</option></select></label><button id="generateLineTest" class="primary" type="button">Generate prime + 6-line calibration test</button></div>
+          <p class="muted">A raised, stationary 1 mm plunger purge at a separate waste location runs first, then a 30 mm sacrificial priming line (60 mm/min, 150% extrusion), then the nozzle lifts and the printer pauses for inspection. Resume to print six measured 20 mm strands at 60 and 120 mm/min, 100%, 150%, and 200% extrusion. Same gap throughout. Verify open-outlet flow and supervise each strand.</p>
           <p id="slicerMessage" class="muted">Choose an STL or generate the lattice. Planning does not execute the printer.</p>
 
           <div class="grid two">
@@ -704,6 +704,7 @@
             <label><input id="printExtrusionVerified" type="checkbox"> Selected motor direction and the entered E-steps physically verified by calibration; material flow checked (paper value alone does not qualify)</label>
             <label><input id="printHeaterIsolated" type="checkbox"> Original hotend heater electrically disconnected, removed sensor, secured wiring (required for T:-15)</label>
             <label><input id="confirmLineTestFlow" type="checkbox"> Line test only: verified nozzle gap, primed open outlet, confirmed free material flow at highest listed plunger rate</label>
+            <label><input id="confirmFastPurge" type="checkbox"> 20 mm/min purge only: same loaded syringe, needle and material previously validated at this rate with safe pressure/force, open outlet and sufficient stroke</label>
             <label><input id="printZPlungerClear" type="checkbox"> Verified nozzle/bed Z origin, full homing clearance, usable bed region and sufficient plunger stroke</label>
           </div>
           <div class="locked-controls">

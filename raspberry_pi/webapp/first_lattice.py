@@ -57,7 +57,7 @@ def build_first_lattice(syringe_diameter_mm=14.5, e_steps_calibrated=False, moto
 
 
 def build_line_test(syringe_diameter_mm=14.5, e_steps_calibrated=False,
-                    motor_direction_verified=False, nozzle_gap_mm=0.8):
+                    motor_direction_verified=False, nozzle_gap_mm=0.8, purge_feed_mm_min=2):
     """Sacrificial prime strand, then six measured single-layer strands."""
     if not 0.4 <= nozzle_gap_mm <= 1.2 or not 1 <= syringe_diameter_mm <= 50:
         raise ValueError("Use a verified 0.4–1.2 mm nozzle gap and valid syringe diameter.")
@@ -67,6 +67,18 @@ def build_line_test(syringe_diameter_mm=14.5, e_steps_calibrated=False,
     x0, x1 = cx-10, cx+10
     lines = ["; VT line commissioning: logical positive E", "G90", "M104 S0",
              "M140 S0", "G28", "M400", "G0 Z10 F300", "M83", "M302 S0", ";LAYER:0"]
+    if purge_feed_mm_min not in (2, 20):
+        raise ValueError("Select 2 mm/min or validated experimental 20 mm/min purge.")
+    # Separate raised purge location, away from all measured strands.
+    purge_x, purge_y = cx-15, cy-42
+    purge = {"role":"stationary_purge", "plunger_travel_mm":1.0,
+             "plunger_feed_mm_min":purge_feed_mm_min, "x_mm":purge_x, "y_mm":purge_y,
+             "z_mm":10.0, "volume_ml":syringe_area_mm2(syringe_diameter_mm)/1000,
+             "excluded_from_measured_trials":True}
+    lines.extend([f"G0 X{purge_x:.4f} Y{purge_y:.4f} F600", "M400", ";PURGE_START"])
+    for _ in range(5):
+        lines.extend([f"G1 E0.2000000 F{purge_feed_mm_min}", "M400"])
+    lines.append(";PURGE_END")
     # Separate the priming strand from the measured trials by 15 mm in Y.
     px0, px1, py = cx-15, cx+15, cy-30
     prime_feed, prime_multiplier = 60, 1.5
@@ -86,7 +98,7 @@ def build_line_test(syringe_diameter_mm=14.5, e_steps_calibrated=False,
                   f"G1 X{px1:.4f} Y{py:.4f} E{prime_e:.7f} F{prime_feed}", "M400",
                   f"G0 Z{nozzle_gap_mm+2:.4f} F120", "M400", ";PRIME_CHECK"])
     trials = []
-    total = prime_e
+    total = prime_e + 1.0
     for i, (feed, multiplier) in enumerate([(60,1), (60,1.5), (60,2),
                                               (120,1), (120,1.5), (120,2)]):
         y = cy-15+6*i
@@ -117,7 +129,7 @@ def build_line_test(syringe_diameter_mm=14.5, e_steps_calibrated=False,
         "message":"Confirm open-outlet flow before starting. The sacrificial prime line is followed by a supervised pause: resume only if its end shows steady deposition. Stop on binding, pressure buildup, no flow or unexpected contact. Verify bed Z origin and gap physically; no automatic leveling."}]
     plan["slicer"] = {"engine":"VT line test generator","model_size_mm":[32.7,47.25,0.8],
         "generated_layers":1,"contour_segments":7,"infill_segments":0,
-        "priming_line":prime,"measured_strand_count":6,
+        "priming_line":prime,"stationary_purge":purge,"measured_strand_count":6,
         "estimated_plunger_travel_mm":total,"estimated_volume_ml":volume,
         "temperature_mode":"ambient","support_strategy":"self_supporting",
         "syringe_diameter_mm":syringe_diameter_mm,"needle_inner_diameter_mm":1.6,

@@ -52,6 +52,7 @@ from webapp.print_plan import (
 from webapp.quality import analyze_final_surface_quality
 from webapp.failure_detection import evaluate_layer, save_observation, save_training_frames
 from webapp.print_runner import PrintRunner
+from webapp.print_archive import PrintArchive, list_archives, archive_file
 from webapp.cold_syringe import validate_cold_test_temperatures
 from webapp.syringe_speed import SPEEDS, run_speed, next_run_segment_mm
 from webapp.first_lattice import build_first_lattice, map_e_direction
@@ -244,6 +245,8 @@ class PrintStartRequest(BaseModel):
     confirm_surface_clean: bool = False
     run_preprint_calibration: bool = True
     confirm_supervised_no_camera: bool = False
+    record_timelapse: bool = False
+    timelapse_interval_seconds: int = Field(default=2, ge=1, le=30)
     reverse_e: bool = False
     calibrated_e_steps: int | None = Field(default=None, ge=1000, le=12000)
     confirm_extrusion_calibration: bool = False
@@ -2049,6 +2052,13 @@ def _api_print_start(payload: PrintStartRequest) -> dict[str, Any]:
         monitor_callback = None
     try:
         gcode = map_e_direction(gcode, payload.reverse_e)
+        archive = PrintArchive(
+            filename=str(plan.get("filename") or "print.gcode"), gcode=gcode,
+            settings={"reverse_e": payload.reverse_e, "calibrated_e_steps": payload.calibrated_e_steps,
+                      "camera_monitoring": payload.run_preprint_calibration, "slicer": slicer},
+            record_camera=payload.record_timelapse, interval=payload.timelapse_interval_seconds,
+            capture=capture_color_jpeg,
+        )
         state = PRINT_RUNNER.start(
             filename=str(plan.get("filename") or "print.gcode"),
             gcode=gcode,
@@ -2058,6 +2068,7 @@ def _api_print_start(payload: PrintStartRequest) -> dict[str, Any]:
             monitor_callback=monitor_callback,
             planned_duration_seconds=plan.get("estimated_time_seconds"),
             syringe_setup={"steps": payload.calibrated_e_steps, "heater_isolated": payload.confirm_hotend_heater_isolated},
+            archive=archive,
         )
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -2065,6 +2076,20 @@ def _api_print_start(payload: PrintStartRequest) -> dict[str, Any]:
     log_event("print_started", {"filename": plan.get("filename"), "preprint_calibration": bool(calibration), "camera_monitoring": payload.run_preprint_calibration})
     state["preprint_calibration"] = calibration
     return state
+
+
+@app.get("/api/print/archive", dependencies=[Depends(require_token)])
+def api_print_archive() -> dict[str, Any]:
+    return {"prints": list_archives()}
+
+
+@app.get("/api/print/archive/{archive_id}/{filename}", dependencies=[Depends(require_token)])
+def api_print_archive_file(archive_id: str, filename: str) -> FileResponse:
+    try:
+        path = archive_file(archive_id, filename)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return FileResponse(path, filename=filename)
 
 
 @app.post("/api/print/pause", dependencies=[Depends(require_token)])

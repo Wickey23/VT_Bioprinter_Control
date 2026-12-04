@@ -726,10 +726,20 @@
             <img id="printCameraImage" alt="D405 live print view">
             <div id="printCameraPlaceholder">D405 live view will start with the print.</div>
           </div>
+          <div class="checklist">
+            <label><input id="recordPrintTimelapse" type="checkbox" checked> Record D405 timelapse on Raspberry Pi (independent of camera calibration)</label>
+            <label>Capture interval <select id="printTimelapseInterval"><option value="1">1 second</option><option value="2" selected>2 seconds</option><option value="5">5 seconds</option><option value="10">10 seconds</option></select></label>
+          </div>
+          <p class="muted">Physical print G-code, settings and final result are saved automatically. Timelapse is best-effort; camera failures do not stop the print. MP4 requires FFmpeg; captured JPEG frames are also archived.</p>
           <p id="printRunnerMessage" class="muted">Use Motion-Only Dry Run to verify actual XYZ motion immediately with extrusion removed. Full printing still requires calibration.</p>
           <p class="muted">“Stop sending” stops future G-code after the current command/queued motion. Use the existing Emergency Stop / physical power cutoff for an immediate stop.</p>
         </article>
 
+        <article class="card">
+          <div class="card-title"><div><p class="eyebrow">Print history</p><h3>Saved prints &amp; timelapses</h3></div><button id="refreshPrintArchive" class="secondary">Refresh archive</button></div>
+          <div id="printArchiveList" class="detail-list">No archive loaded.</div>
+          <p id="printArchiveMessage" class="muted">Saved locally on the Raspberry Pi. Recording and video generation can finish after motion stops.</p>
+        </article>
         <article class="card">
           <div class="card-title">
             <div>

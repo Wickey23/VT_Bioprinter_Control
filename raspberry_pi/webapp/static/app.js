@@ -1841,6 +1841,39 @@ async function loadPrintRunner(){
   renderPrintRunner(p);
   return p;
 }
+async function loadPrintArchive(){
+  const data=await api("/api/print/archive");
+  const list=$("printArchiveList");
+  list.replaceChildren();
+  for(const item of data.prints||[]){
+    const row=document.createElement("div");
+    const heading=document.createElement("strong");
+    heading.textContent=item.filename+" · "+new Date(item.started_at_unix*1000).toLocaleString();
+    row.append(heading);
+    const status=document.createElement("small");
+    status.textContent=item.print_state+" · "+item.recording_status+" · "+item.frame_count+" frames"+(item.camera_error?" · "+item.camera_error:"")+(item.video_error?" · "+item.video_error:"")+(item.archive_error?" · "+item.archive_error:"");
+    row.append(status);
+    for(const name of item.files||[]){
+      const button=document.createElement("button");
+      button.className="secondary";
+      button.textContent=name==="timelapse.mp4"?"Download MP4":name==="frames.zip"?"Download frames":name;
+      button.onclick=async()=>{
+        try{
+          const response=await fetch("/api/print/archive/"+encodeURIComponent(item.id)+"/"+encodeURIComponent(name),{headers:{"X-Bioprinter-Token":state.token}});
+          if(!response.ok)throw new Error("Download failed ("+response.status+")");
+          const url=URL.createObjectURL(await response.blob());
+          const a=document.createElement("a");
+          a.href=url;a.download=item.id+"-"+name;a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),30000);
+        }catch(err){$("printArchiveMessage").textContent=err.message;}
+      };
+      row.append(button);
+    }
+    list.append(row);
+  }
+  if(!list.childElementCount)list.textContent="No saved physical prints yet.";
+}
+$("refreshPrintArchive").onclick=()=>loadPrintArchive().catch(e=>$("printArchiveMessage").textContent=e.message);
 
 async function startPrintCameraView(){
   if(state.printCameraActive)return;
@@ -1958,6 +1991,8 @@ async function startPhysicalPrint(){
         confirm_surface_clean:true,
         run_preprint_calibration:!manual,
         confirm_supervised_no_camera:manual,
+        record_timelapse:$("recordPrintTimelapse").checked,
+        timelapse_interval_seconds:Number($("printTimelapseInterval").value),
         reverse_e:$("printReverseE").checked,
         calibrated_e_steps:calibratedSteps,
         confirm_extrusion_calibration:$("printExtrusionVerified").checked,
@@ -1965,7 +2000,8 @@ async function startPhysicalPrint(){
         confirm_z_and_plunger_clearance:$("printZPlungerClear").checked
       })
     });
-    if(!manual)startPrintCameraView().catch(()=>{});
+    if(!manual||$("recordPrintTimelapse").checked)startPrintCameraView().catch(()=>{});
+    loadPrintArchive().catch(()=>{});
     if(p.preprint_calibration?.steps){
       $("preprintCalibrationDetails").innerHTML=p.preprint_calibration.steps.map(step=>
         "<div><span>"+esc(step.name)+"</span><strong>"+(step.ok?"PASS":"BLOCK")+"</strong><small>"+esc(step.detail||"")+"</small></div>"
@@ -2460,7 +2496,7 @@ function activatePage(page){
   if(page==="monitor"){
     Promise.allSettled([loadCalibration(),loadPlan()]).then(()=>loadProjectedPlan().catch(()=>{}));
   }
-  if(page==="print"){loadPlan().catch(()=>{});loadPrintRunner().catch(()=>{})}
+  if(page==="print"){loadPlan().catch(()=>{});loadPrintRunner().catch(()=>{});loadPrintArchive().catch(()=>{})}
   if(page==="experiments"){loadExperiments().catch(()=>{})}
   if(page==="analytics"){
     Promise.allSettled([loadCalibration(),loadPlan()]).then(()=>{
@@ -2654,6 +2690,7 @@ $("loginForm").onsubmit=async e=>{
   reset3dView();
   setInterval(()=>{if(state.token)status().catch(()=>{})},10000);
   setInterval(()=>{if(state.token)loadPrintRunner().catch(()=>{})},1500);
+  setInterval(()=>{if(state.token&&$("page-print").classList.contains("active"))loadPrintArchive().catch(()=>{})},5000);
 })();
 
 

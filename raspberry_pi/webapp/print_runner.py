@@ -120,6 +120,7 @@ class PrintRunner:
         monitor_callback: Callable[[int], dict[str, Any]] | None = None,
         planned_duration_seconds: float | None = None,
         syringe_setup: dict[str, Any] | None = None,
+        archive=None,
     ) -> dict[str, Any]:
         validate_print_workspace(gcode)
         commands = self._count_commands(gcode)
@@ -139,6 +140,7 @@ class PrintRunner:
                     "filename": filename,
                     "started_at_unix": int(time.time()),
                     "total_commands": commands,
+                    "archive_id": archive.id if archive else None,
                     "planned_duration_seconds": (
                         float(planned_duration_seconds)
                         if isinstance(planned_duration_seconds, (int, float))
@@ -167,10 +169,17 @@ class PrintRunner:
                 "serial_lock": serial_lock,
                 "monitor_callback": monitor_callback,
                 "syringe_setup": syringe_setup,
+                "archive": archive,
             },
             name="vt-bioprinter-print-runner",
             daemon=True,
         )
+        if archive:
+            try:
+                archive.start()
+            except Exception as exc:
+                with self._lock:
+                    self._state["archive_error"] = str(exc)
         self._thread.start()
         return self.status()
 
@@ -313,6 +322,7 @@ class PrintRunner:
         serial_lock: threading.Lock,
         monitor_callback: Callable[[int], dict[str, Any]] | None,
         syringe_setup: dict[str, Any] | None = None,
+        archive=None,
     ) -> None:
         current_layer: int | None = None
         old_e = None
@@ -440,3 +450,6 @@ class PrintRunner:
                 self._state["paused"] = False
                 self._state["current_command"] = None
                 self._state["finished_at_unix"] = int(time.time())
+                final = copy.deepcopy(self._state)
+            if archive:
+                archive.finish(final)

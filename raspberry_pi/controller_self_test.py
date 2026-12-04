@@ -486,8 +486,27 @@ def test_print_archive() -> None:
             assert unrecorded.meta["print_state"] == "COMPLETE"
 
 
+def test_line_test_generator() -> None:
+    from unittest.mock import patch
+    from webapp.first_lattice import build_line_test, map_e_direction
+    from webapp.machine_geometry import validate_print_workspace
+    with tempfile.TemporaryDirectory() as temp:
+        with patch.object(print_plan, "PLAN_DIR", Path(temp)), patch.object(print_plan, "ACTIVE_PLAN", Path(temp)/"active.json"):
+            result = build_line_test(e_steps_calibrated=True, motor_direction_verified=True)
+            trials = result["summary"]["line_trials"]
+            assert len(trials) == 6
+            assert result["plan"]["extruding_segment_count"] == 6
+            assert result["preflight"]["ready_for_physical_print"]
+            assert [t["print_feed_mm_min"] for t in trials] == [60,60,60,120,120,120]
+            assert [t["extrusion_multiplier"] for t in trials] == [1,1.5,2,1,1.5,2]
+            assert max(t["plunger_feed_mm_min"] for t in trials) <= 2.2
+            validate_print_workspace(map_e_direction(result["gcode"], True))
+            assert not build_line_test()["preflight"]["ready_for_physical_print"]
+
+
 def main() -> int:
     tests = [
+        ("six-line calibration generator", test_line_test_generator),
         ("print archive", test_print_archive),
         ("live syringe speed", test_live_syringe_speed),
         ("first lattice direction", test_first_lattice_direction),

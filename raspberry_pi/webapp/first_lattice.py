@@ -54,3 +54,56 @@ def build_first_lattice(syringe_diameter_mm=14.5, e_steps_calibrated=False, moto
     plan["slicer"]={"engine":"VT lattice generator","model_size_mm":[25.8,25.8,2.4],"generated_layers":3,"contour_segments":15,"infill_segments":0,"e_per_xy_mm":ratio,"estimated_plunger_travel_mm":total,"estimated_volume_ml":volume,"temperature_mode":"ambient","crosslink_mode":"post_print","support_strategy":"self_supporting","material_profile":{"alginate_percent_wv":3.0},"process_advisories":advisories,"preflight":preflight,"needle_inner_diameter_mm":1.6,"syringe_diameter_mm":syringe_diameter_mm,"layer_height_mm":0.8,"bead_width_mm":1.8}
     save_plan(plan)
     return {"filename":plan["filename"],"gcode":gcode,"plan":plan,"summary":plan["slicer"],"preflight":preflight,"advisories":advisories}
+
+
+def build_line_test(syringe_diameter_mm=14.5, e_steps_calibrated=False,
+                    motor_direction_verified=False, nozzle_gap_mm=0.8):
+    """Six single-layer strands, one fixed gap, two speeds and three flow ratios."""
+    if not 0.4 <= nozzle_gap_mm <= 1.2 or not 1 <= syringe_diameter_mm <= 50:
+        raise ValueError("Use a verified 0.4–1.2 mm nozzle gap and valid syringe diameter.")
+    cx, cy = WORKSPACE_CENTER_X_MM, WORKSPACE_CENTER_Y_MM
+    ratio = e_per_path_mm(bead_width_mm=1.8, layer_height_mm=0.8,
+                         syringe_inner_diameter_mm=syringe_diameter_mm)
+    x0, x1 = cx-10, cx+10
+    lines = ["; VT line commissioning: logical positive E", "G90", "M104 S0",
+             "M140 S0", "G28", "M400", "G0 Z10 F300", "M83", "M302 S0", ";LAYER:0"]
+    trials = []
+    total = 0.0
+    for i, (feed, multiplier) in enumerate([(60,1), (60,1.5), (60,2),
+                                              (120,1), (120,1.5), (120,2)]):
+        y = cy-15+6*i
+        e = (x1-x0)*ratio*multiplier
+        plunger_feed = ratio*multiplier*feed
+        if plunger_feed > 2.2:
+            raise ValueError("Line-test plunger rate exceeds 2.2 mm/min commissioning limit; check syringe diameter.")
+        total += e
+        trials.append({"line": i+1, "x_start_mm": x0, "x_end_mm": x1, "y_mm": y,
+                       "z_mm": nozzle_gap_mm, "print_feed_mm_min": feed,
+                       "extrusion_multiplier": multiplier, "plunger_feed_mm_min": plunger_feed,
+                       "plunger_travel_mm": e, "volume_ml": e*syringe_area_mm2(syringe_diameter_mm)/1000})
+        lines.extend([f";TRIAL:{i+1} speed={feed} multiplier={multiplier}",
+                      f"G0 Z{nozzle_gap_mm+2:.4f} F120",
+                      f"G0 X{x0:.4f} Y{y:.4f} F600",
+                      f"G0 Z{nozzle_gap_mm:.4f} F120",
+                      f"G1 X{x1:.4f} Y{y:.4f} E{e:.7f} F{feed}", "M400"])
+    lines.extend(["G0 Z10 F120", f"G0 X{cx:g} Y{cy:g} F600", "M400", "M114"])
+    gcode = "\n".join(lines)+"\n"
+    validate_print_workspace(gcode)
+    plan = parse_gcode(gcode, "line_test_14G.gcode")
+    volume = total*syringe_area_mm2(syringe_diameter_mm)/1000
+    preflight = build_preflight(model_size_mm=[21.8,31.8,0.8],
+        bounds_mm=plan["bounds_mm"], estimated_volume_ml=volume, syringe_capacity_ml=10,
+        unsupported_ratio=0.0, support_strategy="self_supporting",
+        e_steps_calibrated=e_steps_calibrated, motor_direction_verified=motor_direction_verified)
+    advisories = [{"level":"warning","code":"line_commissioning",
+        "message":"Prime at an open outlet, verify free plunger stroke and material flow up to the highest listed rate before printing. Stop on binding, pressure buildup, no flow or unexpected contact. Verify bed Z origin and gap physically; no automatic leveling."}]
+    plan["slicer"] = {"engine":"VT line test generator","model_size_mm":[21.8,31.8,0.8],
+        "generated_layers":1,"contour_segments":6,"infill_segments":0,
+        "estimated_plunger_travel_mm":total,"estimated_volume_ml":volume,
+        "temperature_mode":"ambient","support_strategy":"self_supporting",
+        "syringe_diameter_mm":syringe_diameter_mm,"needle_inner_diameter_mm":1.6,
+        "layer_height_mm":0.8,"bead_width_mm":1.8,"nozzle_gap_mm":nozzle_gap_mm,
+        "line_trials":trials,"process_advisories":advisories,"preflight":preflight}
+    save_plan(plan)
+    return {"filename":plan["filename"],"gcode":gcode,"plan":plan,
+            "summary":plan["slicer"],"preflight":preflight,"advisories":advisories}

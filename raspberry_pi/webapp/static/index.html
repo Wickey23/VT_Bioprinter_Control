@@ -628,6 +628,8 @@
           </div>
 
           <div class="locked-controls"><button id="generateFirstLattice" class="primary">Generate first 14G lattice</button><span class="muted">Three alternating layers; 5 single strands each; 6 mm pitch. No STL needed.</span></div>
+          <div class="locked-controls"><label>Line test nozzle gap (mm above verified bed Z0)<input id="lineTestGap" type="number" min="0.4" max="1.2" step="0.1" value="0.8"></label><button id="generateLineTest" class="primary" type="button">Generate 6-line calibration test</button></div>
+          <p class="muted">20 mm strands, 60 and 120 mm/min XY speed, 100%, 150%, 200% extrusion. Same gap throughout. Prime material first, verify no binding, and supervise each strand.</p>
           <p id="slicerMessage" class="muted">Choose an STL or generate the lattice. Planning does not execute the printer.</p>
 
           <div class="grid two">
@@ -694,13 +696,14 @@
             <label><input id="confirmPhysicalStop" type="checkbox"> Physical power cutoff is immediately reachable</label>
             <label><input id="confirmXClearance" type="checkbox"> Enderstruder and relocated X-endstop clearance are physically verified for homing</label>
             <label><input id="confirmSurfaceClean" type="checkbox"> Print surface is clean and ready</label>
-            <label><input id="printManualSupervision" type="checkbox"> First 14G lattice only: I will supervise the entire print in person without D405 monitoring</label>
+            <label><input id="printManualSupervision" type="checkbox"> First 14G lattice or line test only: I will supervise the entire print in person without D405 monitoring</label>
             <label>E-steps/mm (verify experimentally before printing)<input id="printCalibratedEsteps" type="number" min="1000" max="12000" step="1" value="10240"></label>
             <p class="muted">Enderstruder reference: 10,240 theoretical steps/mm (200 full steps/rev × 16 microsteps × 4:1 / 1.25 mm pitch). This is a starting value, not a measured calibration. Replace with the experimentally verified value for this machine. <a href="https://doi.org/10.1016/j.ohx.2024.e00510" target="_blank" rel="noopener noreferrer">Cordova et al. (2024), Eq. 2–4</a>.</p>
             <button id="printPaperEsteps" class="secondary" type="button">Restore paper starting value (10,240)</button>
             <label><input id="printReverseE" type="checkbox" checked> Reverse firmware E direction (same mapping as verified test)</label>
             <label><input id="printExtrusionVerified" type="checkbox"> Selected motor direction and the entered E-steps physically verified by calibration; material flow checked (paper value alone does not qualify)</label>
             <label><input id="printHeaterIsolated" type="checkbox"> Original hotend heater electrically disconnected, removed sensor, secured wiring (required for T:-15)</label>
+            <label><input id="confirmLineTestFlow" type="checkbox"> Line test only: verified nozzle gap, primed open outlet, confirmed free material flow at highest listed plunger rate</label>
             <label><input id="printZPlungerClear" type="checkbox"> Verified nozzle/bed Z origin, full homing clearance, usable bed region and sufficient plunger stroke</label>
           </div>
           <div class="locked-controls">

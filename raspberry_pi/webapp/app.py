@@ -55,7 +55,7 @@ from webapp.print_runner import PrintRunner
 from webapp.print_archive import PrintArchive, list_archives, archive_file, save_labels
 from webapp.cold_syringe import validate_cold_test_temperatures
 from webapp.syringe_speed import SPEEDS, run_speed, next_run_segment_mm
-from webapp.first_lattice import build_first_lattice, map_e_direction
+from webapp.first_lattice import build_first_lattice, build_line_test, map_e_direction
 from webapp.realsense import (
     capture_color_jpeg,
     capture_research_sample,
@@ -240,12 +240,17 @@ class FirstLatticeRequest(BaseModel):
     motor_direction_verified: bool = False
 
 
+class LineTestRequest(FirstLatticeRequest):
+    nozzle_gap_mm: float = Field(default=0.8, ge=0.4, le=1.2)
+
+
 class PrintStartRequest(BaseModel):
     confirm_physical_stop_available: bool = False
     confirm_x_endstop_clearance: bool = False
     confirm_surface_clean: bool = False
     run_preprint_calibration: bool = True
     confirm_supervised_no_camera: bool = False
+    confirm_line_test_flow: bool = False
     record_timelapse: bool = False
     timelapse_interval_seconds: int = Field(default=2, ge=1, le=30)
     material_batch: str = Field(default="", max_length=120)
@@ -2023,8 +2028,14 @@ def _api_print_start(payload: PrintStartRequest) -> dict[str, Any]:
     if not payload.run_preprint_calibration:
         if not payload.confirm_supervised_no_camera:
             raise HTTPException(status_code=409, detail="Explicitly confirm continuous in-person supervision without camera monitoring.")
-        if slicer.get("engine") != "VT lattice generator" or plan.get("filename") != "first_lattice_14G.gcode":
-            raise HTTPException(status_code=409, detail="Camera-free commissioning is limited to the generated first 14G lattice.")
+        if (slicer.get("engine"), plan.get("filename")) not in {
+            ("VT lattice generator", "first_lattice_14G.gcode"),
+            ("VT line test generator", "line_test_14G.gcode"),
+        }:
+            raise HTTPException(status_code=409, detail="Camera-free commissioning is limited to generated first lattice or line test.")
+
+    if slicer.get("engine") == "VT line test generator" and not payload.confirm_line_test_flow:
+        raise HTTPException(status_code=409, detail="Verify the actual nozzle gap, prime the material and confirm free flow at the maximum listed plunger rate before starting the line test.")
 
     if not preflight.get("ready_for_physical_print"):
         blocking = [
@@ -2167,6 +2178,15 @@ def api_plan_load(payload: PlanLoadRequest) -> dict[str, Any]:
 def api_plan_clear() -> dict[str, Any]:
     clear_plan()
     return {"ok": True}
+
+
+@app.post("/api/slicer/line-test", dependencies=[Depends(require_token)])
+def api_line_test(payload: LineTestRequest) -> dict[str, Any]:
+    with manual_motion_gate():
+        try:
+            return build_line_test(**payload.model_dump())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/slicer/first-lattice", dependencies=[Depends(require_token)])

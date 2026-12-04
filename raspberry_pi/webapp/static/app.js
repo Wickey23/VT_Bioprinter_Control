@@ -1762,6 +1762,38 @@ async function generateFirstLattice(){
   }catch(e){$("slicerMessage").textContent="Lattice generation failed: "+e.message;}
   finally{$("generateFirstLattice").disabled=false;}
 }
+async function generateLineTest(){
+  const button=$("generateLineTest");
+  button.disabled=true;
+  $("confirmLineTestFlow").checked=false;
+  $("printZPlungerClear").checked=false;
+  try{
+    const d=await api("/api/slicer/line-test",{method:"POST",body:JSON.stringify({
+      syringe_diameter_mm:Number($("slicerSyringeDiameter").value),
+      nozzle_gap_mm:Number($("lineTestGap").value),
+      e_steps_calibrated:$("slicerEstepsCalibrated").checked,
+      motor_direction_verified:$("slicerMotorDirectionVerified").checked
+    })});
+    state.slicedGcode=d.gcode;
+    state.slicedFilename=d.filename;
+    state.slicerMeshTriangles=[];
+    $("slicerLayerPreview").max="0";
+    $("slicerLayerPreview").value="0";
+    renderPlan(d.plan);
+    drawSlicerPreview(d.plan);
+    drawSlicerPreview3d(d.plan);
+    const rows=d.summary.line_trials.map(t=>["Line "+t.line+" · Y"+t.y_mm,
+      t.print_feed_mm_min+" mm/min · "+Math.round(t.extrusion_multiplier*100)+"% · plunger "+t.plunger_feed_mm_min.toFixed(2)+" mm/min"]);
+    rows.push(["Total material",d.summary.estimated_volume_ml.toFixed(3)+" mL"]);
+    rows.push(["Plunger travel",d.summary.estimated_plunger_travel_mm.toFixed(3)+" mm"]);
+    $("slicerSummary").innerHTML=rows.map(x=>"<div><span>"+esc(x[0])+"</span><strong>"+esc(x[1])+"</strong></div>").join("");
+    renderSlicerPreflight(d.preflight,d.advisories);
+    $("downloadSlicedGcode").disabled=false;
+    $("slicerMessage").textContent="Six-line calibration generated. Verify gap and prime material before running.";
+    updatePrintStartReadiness();
+  }catch(e){$("slicerMessage").textContent="Line-test generation failed: "+e.message;}
+  finally{button.disabled=false;}
+}
 function downloadSlicedGcode(){
   if(!state.slicedGcode||!state.slicedFilename)return;
   const blob=new Blob([state.slicedGcode],{type:"text/plain;charset=utf-8"});
@@ -1993,11 +2025,16 @@ async function startPhysicalPrint(){
     return;
   }
   const manual=$("printManualSupervision").checked;
-  if(manual && (state.planSummary?.slicer?.engine!=="VT lattice generator" || state.planSummary?.filename!=="first_lattice_14G.gcode")){
-    $("printRunnerMessage").textContent="Generate the first 14G lattice before using supervised no-camera mode.";
+  const lineTest=state.planSummary?.slicer?.engine==="VT line test generator" && state.planSummary?.filename==="line_test_14G.gcode";
+  if(lineTest&&!$("confirmLineTestFlow").checked){
+    $("printRunnerMessage").textContent="Verify the actual gap and material flow at the highest listed plunger rate.";
     return;
   }
-  if(!confirm(manual?"Start the first lattice without camera monitoring? Stay beside the printer throughout and stop on any unexpected motion or deposition.":"Run automatic camera calibration and print using verified E direction and measured E-steps? Stay at the printer."))return;
+  if(manual && !lineTest && (state.planSummary?.slicer?.engine!=="VT lattice generator" || state.planSummary?.filename!=="first_lattice_14G.gcode")){
+    $("printRunnerMessage").textContent="Generate the first lattice or line test before using supervised no-camera mode.";
+    return;
+  }
+  if(!confirm(manual?"Start the commissioning print without camera monitoring? Stay beside the printer throughout and stop on any unexpected motion or deposition.":"Run automatic camera calibration and print using verified E direction and measured E-steps? Stay at the printer."))return;
   $("printRunnerMessage").textContent=manual?"Checking printer/endstops for supervised first lattice…":"Running pre-print calibration: printer/endstops → D405 → saved transform → nozzle reference → clean-surface baseline…";
   $("preprintCalibrationDetails").innerHTML="";
   try{
@@ -2009,6 +2046,7 @@ async function startPhysicalPrint(){
         confirm_surface_clean:true,
         run_preprint_calibration:!manual,
         confirm_supervised_no_camera:manual,
+        confirm_line_test_flow:$("confirmLineTestFlow").checked,
         record_timelapse:$("recordPrintTimelapse").checked,
         timelapse_interval_seconds:Number($("printTimelapseInterval").value),
         material_batch:$("printMaterialBatch").value,
@@ -2585,6 +2623,7 @@ $("loadGcode").onclick=()=>loadGcodeFile();
 $("clearGcode").onclick=()=>clearGcode().catch(e=>$("planMessage").textContent=e.message);
 $("sliceStl").onclick=()=>sliceStlForSyringe();
 $("generateFirstLattice").onclick=()=>generateFirstLattice();
+$("generateLineTest").onclick=()=>generateLineTest();
 function invalidatePrintExtrusionConfirmation(){
   $("printExtrusionVerified").checked=false;
   $("slicerEstepsCalibrated").checked=false;

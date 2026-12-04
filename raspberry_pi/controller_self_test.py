@@ -443,8 +443,52 @@ def test_live_syringe_speed() -> None:
             remaining = round(remaining - step, 4)
 
 
+def test_print_archive() -> None:
+    import tempfile
+    import zipfile
+    from pathlib import Path
+    from unittest.mock import patch
+    from webapp import print_archive
+
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp) / "archive"
+        samples = iter([b"\xff\xd8sample-one", b"\xff\xd8sample-two"])
+        def capture():
+            try:
+                return next(samples)
+            except StopIteration:
+                archive.finish({"state": "STOPPED"})
+                raise RuntimeError("Test capture finished")
+
+        with patch.object(print_archive, "ROOT", root), \
+             patch.object(print_archive, "MIN_FREE", 0), \
+             patch.object(print_archive.shutil, "which", return_value=None):
+            archive = print_archive.PrintArchive(filename="test.gcode", gcode="G90\n",
+                settings={"reverse_e": True}, record_camera=True, interval=0, capture=capture)
+            archive._run()
+            records = print_archive.list_archives()
+            assert len(records) == 1 and records[0]["print_state"] == "STOPPED"
+            assert records[0]["frame_count"] == 2 and records[0]["recording_status"] == "FRAMES_ONLY"
+            assert print_archive.archive_file(archive.id, "print.gcode").read_text() == "G90\n"
+            with zipfile.ZipFile(print_archive.archive_file(archive.id, "frames.zip")) as frames:
+                assert frames.namelist() == ["000001.jpg", "000002.jpg"]
+            try:
+                print_archive.archive_file(archive.id, "../metadata.json")
+            except FileNotFoundError:
+                pass
+            else:
+                raise AssertionError("Archive must reject path traversal")
+            unrecorded = print_archive.PrintArchive(filename="no-camera.gcode", gcode="G90\n",
+                settings={}, record_camera=False, interval=1, capture=lambda: None)
+            unrecorded.finish({"state": "COMPLETE"})
+            unrecorded._run()
+            assert unrecorded.meta["recording_status"] == "DISABLED"
+            assert unrecorded.meta["print_state"] == "COMPLETE"
+
+
 def main() -> int:
     tests = [
+        ("print archive", test_print_archive),
         ("live syringe speed", test_live_syringe_speed),
         ("first lattice direction", test_first_lattice_direction),
         ("cold syringe temperature gate", test_cold_syringe_temperature_gate),

@@ -427,11 +427,14 @@ def test_first_lattice_direction() -> None:
 def test_live_syringe_speed() -> None:
     from webapp.syringe_speed import run_speed, next_run_segment_mm
     assert run_speed(5, "unloaded") == 5
+    assert run_speed(20, "unloaded") == 20
+    assert run_speed(20, "water") == 1
+    assert next_run_segment_mm(2, 20) == 0.2
     assert run_speed(5, "water") == 1
     assert next_run_segment_mm(2, 1) == 0.05
     assert next_run_segment_mm(2, 5) == 0.2
     assert next_run_segment_mm(0.03, 5) == 0.03
-    for feed in (1, 2, 3, 5):
+    for feed in (1, 2, 3, 5, 10, 15, 20):
         remaining = 2.0
         while remaining > 0.00001:
             step = next_run_segment_mm(remaining, feed)

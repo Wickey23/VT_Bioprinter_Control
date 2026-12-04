@@ -53,7 +53,7 @@ from webapp.quality import analyze_final_surface_quality
 from webapp.failure_detection import evaluate_layer, save_observation, save_training_frames
 from webapp.print_runner import PrintRunner
 from webapp.cold_syringe import validate_cold_test_temperatures
-from webapp.syringe_speed import run_speed, next_run_segment_mm
+from webapp.syringe_speed import SPEEDS, run_speed, next_run_segment_mm
 from webapp.first_lattice import build_first_lattice, map_e_direction
 from webapp.realsense import (
     capture_color_jpeg,
@@ -153,7 +153,7 @@ class SyringeTestRequest(BaseModel):
     confirm_idle: bool
     confirm_hotend_heater_isolated: bool = False
     reverse_e: bool = False
-    feed_mm_min: int = Field(default=1, ge=1, le=5)
+    feed_mm_min: int = Field(default=1, ge=1, le=20)
     direction_verified: bool = False
     run_id: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
     run_limit_mm: float | None = Field(default=None, ge=0.5, le=2.0)
@@ -162,7 +162,7 @@ class SyringeTestRequest(BaseModel):
 
 class SyringeRunLeaseRequest(BaseModel):
     run_id: str = Field(pattern="^[0-9a-f]{32}$")
-    feed_mm_min: int | None = Field(default=None, ge=1, le=5)
+    feed_mm_min: int | None = Field(default=None, ge=1, le=20)
 
 
 class CalibrationCorner(BaseModel):
@@ -1174,7 +1174,7 @@ def api_syringe_run_heartbeat(payload: SyringeRunLeaseRequest) -> dict[str, Any]
     with SYRINGE_RUN_LOCK:
         valid = _syringe_lease_valid(payload.run_id)
         if valid:
-            if payload.feed_mm_min is not None and payload.feed_mm_min not in (1, 2, 3, 5):
+            if payload.feed_mm_min is not None and payload.feed_mm_min not in SPEEDS:
                 raise HTTPException(status_code=400, detail="Invalid plunger speed.")
             SYRINGE_RUN["expires"] = time.monotonic()+SYRINGE_RUN_LEASE_S
             if SYRINGE_RUN["active"] and payload.feed_mm_min is not None:
@@ -1232,8 +1232,8 @@ def api_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
 
 
 def _perform_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
-    if payload.feed_mm_min not in (1, 2, 3, 5):
-        raise HTTPException(status_code=400, detail="Choose 1, 2, 3 or 5 mm/min.")
+    if payload.feed_mm_min not in SPEEDS:
+        raise HTTPException(status_code=400, detail="Choose 1, 2, 3, 5, 10, 15 or 20 mm/min.")
     if payload.mode == "water" and payload.feed_mm_min != 1:
         raise HTTPException(status_code=400, detail="Use 1 mm/min for water calibration.")
     if payload.feed_mm_min > 1 and not payload.direction_verified:
@@ -1291,10 +1291,14 @@ def _perform_syringe_test(payload: SyringeTestRequest) -> dict[str, Any]:
                             "stop_reason": "stopped_before_motion"}
                 changed = True
                 send(f"M92 E{payload.steps_per_mm}")
-                send("M203 E0.2")
+                # M203 is in mm/s, unlike G1 F (mm/min). Preserve the slow
+                # calibration cap; only a direction-verified unloaded run may
+                # use the higher, experimental positioning cap.
+                e_feed_cap = 0.4 if payload.mode == "unloaded" and payload.direction_verified else 0.2
+                send(f"M203 E{e_feed_cap:g}")
                 send("M201 E1")
                 actual = send("M503")
-                if abs(_syringe_e_setting(actual, "M92") - payload.steps_per_mm) > 0.1 or _syringe_e_setting(actual, "M203") > 0.21 or _syringe_e_setting(actual, "M201") > 1.01:
+                if abs(_syringe_e_setting(actual, "M92") - payload.steps_per_mm) > 0.1 or abs(_syringe_e_setting(actual, "M203") - e_feed_cap) > 0.01 or _syringe_e_setting(actual, "M201") > 1.01:
                     raise RuntimeError("Temporary syringe settings could not be verified.")
                 send("M302 S0")
                 send("M83")

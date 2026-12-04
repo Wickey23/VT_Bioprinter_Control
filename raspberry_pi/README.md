@@ -372,3 +372,7 @@ Manual syringe tests now support software E reversal and unloaded speeds 1/2/3/5
 ## Live continuous syringe speed
 
 For unloaded commissioning, verify the selected direction at 1 mm/min first. Once confirmed, choose 1/2/3/5 mm/min before or during a continuous run. The browser heartbeat communicates the requested speed; the server applies it to the next bounded segment, displays the active commanded speed and acknowledged travel, and does not queue subsequent segments until M400 completes. The segment planner uses up to 0.2 mm or nominally 3 seconds of motion, whichever is smaller, without exceeding the selected 0.5/1/2 mm run cap. The 4-second lease remains; water mode remains at 1 mm/min. Actual motion and stop latency depend on firmware and mechanics. Physical cutoff remains mandatory. Speed selection is not reset after an unloaded test; faster movement remains blocked until direction is verified again.
+
+### Faster unloaded positioning
+
+After verifying logical extrusion direction at 1 mm/min, the operator may progressively try 5, 10, 15 and 20 mm/min with the syringe/plunger disengaged. The server verifies a temporary M203 E0.4 mm/s cap (24 mm/min) for direction-verified unloaded tests; calibration remains at 1 mm/min. Live speed changes, 0.2 mm maximum segments, the four-second browser lease and 2 mm maximum per run remain enforced. Actual achievable speed is not established by the motor model; do not use this range for loaded dispensing without separate validation. The original firmware settings are restored after a successful run.

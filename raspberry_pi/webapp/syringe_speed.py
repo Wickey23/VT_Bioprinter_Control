@@ -1,10 +1,10 @@
 """Bounded syringe segment planning; units are plunger mm and mm/min."""
-SPEEDS = (1, 2, 3, 5)
+SPEEDS = (1, 2, 3, 5, 10, 15, 20)
 RUN_LIMITS_MM = (0.5, 1.0, 2.0)
 
 def run_speed(requested, mode):
     if requested not in SPEEDS:
-        raise ValueError("Choose 1, 2, 3 or 5 mm/min.")
+        raise ValueError("Choose 1, 2, 3, 5, 10, 15 or 20 mm/min.")
     if mode == "water":
         return 1
     if mode != "unloaded":
